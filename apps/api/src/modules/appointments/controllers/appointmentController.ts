@@ -7,6 +7,7 @@ import type { Response, NextFunction } from 'express';
 import type { AppointmentService } from '../services/appointmentService';
 import { buildSuccessResponse, buildPaginatedResponse } from '@doctor-appointment-app/shared';
 import type { AuthenticatedRequest } from '../../../shared/middleware/auth';
+import { UserType } from '@doctor-appointment-app/shared';
 import type {
   AppointmentFilters,
   AppointmentCreateInput,
@@ -22,7 +23,7 @@ export class AppointmentController {
   constructor(private appointmentService: AppointmentService) {}
 
   /**
-   * Book an appointment (Patient only)
+   * Book an appointment (Patient, Staff, Admin)
    * POST /api/appointments
    */
   bookAppointment = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
@@ -30,10 +31,15 @@ export class AppointmentController {
       // Validation is handled by middleware
       const validatedData = req.validatedData as AppointmentCreateInput;
 
-      const appointment = await this.appointmentService.bookAppointment(
-        req.user!.id,
-        validatedData
-      );
+      // Determine patient ID:
+      // - For STAFF/ADMIN: use provided patientId if available, otherwise fallback to authenticated user
+      // - For PATIENT/DOCTOR: always use authenticated user's ID (cannot book for others)
+      const isStaffOrAdmin =
+        req.user!.userType === UserType.STAFF || req.user!.userType === UserType.ADMIN;
+      const patientId =
+        isStaffOrAdmin && validatedData.patientId ? validatedData.patientId : req.user!.id;
+
+      const appointment = await this.appointmentService.bookAppointment(patientId, validatedData);
       res.status(201).json(buildSuccessResponse(appointment));
     } catch (error) {
       next(error);
@@ -269,6 +275,7 @@ export class AppointmentController {
         page: page || 1,
         limit: limit || 20,
         ...filters,
+        userType: req.user!.userType,
       });
       res.json(
         buildSuccessResponse(buildPaginatedResponse(result.data, validatedQuery, result.meta.total))
@@ -373,6 +380,7 @@ export class AppointmentController {
       const appointment = await this.appointmentService.cancelAppointmentAsDoctor(
         req.params.id,
         req.user!.id,
+        req.user!.userType,
         validatedData
       );
       res.json(buildSuccessResponse(appointment));
@@ -395,6 +403,7 @@ export class AppointmentController {
       const appointment = await this.appointmentService.rescheduleAppointmentAsDoctor(
         req.params.id,
         req.user!.id,
+        req.user!.userType,
         validatedData.newSlotId
       );
       res.json(buildSuccessResponse(appointment));
@@ -413,6 +422,7 @@ export class AppointmentController {
       const appointment = await this.appointmentService.checkInPatient(
         req.params.id,
         req.user!.id,
+        req.user!.userType,
         validatedData.notes
       );
       res.json(buildSuccessResponse(appointment));
@@ -435,6 +445,7 @@ export class AppointmentController {
       const appointment = await this.appointmentService.completeAppointmentAsDoctor(
         req.params.id,
         req.user!.id,
+        req.user!.userType,
         validatedData
       );
       res.json(buildSuccessResponse(appointment));

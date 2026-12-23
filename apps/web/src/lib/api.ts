@@ -113,6 +113,21 @@ export interface DoctorSearchResult {
   }>;
 }
 
+/**
+ * Input for creating a doctor
+ */
+export interface CreateDoctorInput {
+  email: string;
+  firstName: string;
+  lastName: string;
+  phone: string | null;
+  specialty: string;
+  designation: string;
+  licenseNo: string;
+  bio: string | null;
+  fee: number;
+}
+
 export interface DoctorProfile {
   id: string;
   userId: string;
@@ -267,6 +282,17 @@ export const doctorApi = {
       `/api/doctors/${id}/schedule?${params.toString()}`
     );
   },
+
+  /**
+   * Create a new doctor (Admin only)
+   * POST /api/doctors
+   */
+  createDoctor: async (data: CreateDoctorInput): Promise<DoctorProfile> => {
+    return apiRequest<DoctorProfile>('/api/doctors', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  },
 };
 
 // Schedule API functions
@@ -329,6 +355,52 @@ export const scheduleApi = {
   },
 };
 
+// Clinic API types
+export interface Clinic {
+  id: string;
+  name: string;
+  address: string | null;
+  phone: string | null;
+  email: string | null;
+  departments: number;
+  doctors: number;
+  status: 'ACTIVE' | 'INACTIVE';
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ClinicFilters {
+  page?: number;
+  limit?: number;
+  search?: string;
+  status?: 'ACTIVE' | 'INACTIVE';
+  sortBy?: string;
+  sortOrder?: 'asc' | 'desc';
+}
+
+export interface ClinicCreateInput {
+  name: string;
+  address?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  status?: 'ACTIVE' | 'INACTIVE';
+}
+
+export interface ClinicUpdateInput {
+  name?: string;
+  address?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  departments?: number;
+  doctors?: number;
+  status?: 'ACTIVE' | 'INACTIVE';
+}
+
+export interface ClinicStats {
+  total: number;
+  byStatus: Record<'ACTIVE' | 'INACTIVE', number>;
+}
+
 // User Profile API types
 export interface UserProfile {
   id: string;
@@ -381,6 +453,26 @@ export interface UpdateProfileInput {
   fee?: number;
 }
 
+export interface CreateUserInput {
+  email: string;
+  firstName: string;
+  lastName: string;
+  phone?: string | null;
+  userType: 'ADMIN' | 'STAFF' | 'DOCTOR' | 'PATIENT';
+  password?: string;
+  // Doctor fields
+  specialty?: string;
+  designation?: string;
+  licenseNo?: string;
+  bio?: string | null;
+  fee?: number;
+  // Patient fields
+  dob?: string | null;
+  gender?: string | null;
+  address?: string | null;
+  emergencyContact?: string | null;
+}
+
 // User Profile API functions
 export const userApi = {
   /**
@@ -420,7 +512,143 @@ export const userApi = {
       body: JSON.stringify(data),
     });
   },
+
+  /**
+   * List users with pagination, search, sorting, and filtering (Admin/Staff only)
+   * GET /api/users
+   */
+  listUsers: async (params: {
+    page?: number;
+    limit?: number;
+    search?: string;
+    userType?: string;
+    sortBy?: string;
+    sortOrder?: 'asc' | 'desc';
+  }): Promise<PaginatedResponse<UserListItem>> => {
+    const searchParams = new URLSearchParams();
+    Object.entries(params).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && value !== '') {
+        searchParams.append(key, String(value));
+      }
+    });
+    return apiRequest<PaginatedResponse<UserListItem>>(`/api/users?${searchParams.toString()}`);
+  },
+
+  /**
+   * Get user by ID (Admin/Staff only)
+   * GET /api/users/:id
+   */
+  getUserById: async (id: string): Promise<UserProfile> => {
+    return apiRequest<UserProfile>(`/api/users/${id}`);
+  },
+
+  /**
+   * Create a new user (Admin only)
+   * POST /api/users
+   */
+  createUser: async (data: CreateUserInput): Promise<UserProfile> => {
+    // Clean up empty password
+    const cleanedData = {
+      ...data,
+      password: data.password && data.password.length > 0 ? data.password : undefined,
+    };
+    return apiRequest<UserProfile>('/api/users', {
+      method: 'POST',
+      body: JSON.stringify(cleanedData),
+    });
+  },
 };
+
+// Clinic API functions
+export const clinicApi = {
+  /**
+   * List clinics with pagination, search, sorting, and filtering (Admin/Staff only)
+   * GET /api/clinics
+   */
+  listClinics: async (filters: ClinicFilters): Promise<PaginatedResponse<Clinic>> => {
+    const params = new URLSearchParams();
+    Object.entries(filters).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && value !== '') {
+        params.append(key, String(value));
+      }
+    });
+    return apiRequest<PaginatedResponse<Clinic>>(`/api/clinics?${params.toString()}`);
+  },
+
+  /**
+   * Get clinic by ID (Admin/Staff only)
+   * GET /api/clinics/:id
+   */
+  getClinic: async (id: string): Promise<Clinic> => {
+    return apiRequest<Clinic>(`/api/clinics/${id}`);
+  },
+
+  /**
+   * Create a new clinic (Admin only)
+   * POST /api/clinics
+   */
+  createClinic: async (data: ClinicCreateInput): Promise<Clinic> => {
+    return apiRequest<Clinic>('/api/clinics', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  },
+
+  /**
+   * Update a clinic (Admin only)
+   * PATCH /api/clinics/:id
+   */
+  updateClinic: async (id: string, data: ClinicUpdateInput): Promise<Clinic> => {
+    return apiRequest<Clinic>(`/api/clinics/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
+  },
+
+  /**
+   * Delete a clinic (Admin only)
+   * DELETE /api/clinics/:id
+   */
+  deleteClinic: async (id: string): Promise<{ message: string }> => {
+    return apiRequest<{ message: string }>(`/api/clinics/${id}`, {
+      method: 'DELETE',
+    });
+  },
+
+  /**
+   * Get clinic statistics (Admin/Staff only)
+   * GET /api/clinics/stats
+   */
+  getClinicStats: async (): Promise<ClinicStats> => {
+    return apiRequest<ClinicStats>('/api/clinics/stats');
+  },
+};
+
+// User list item type (for search results)
+export interface UserListItem {
+  id: string;
+  email: string;
+  firstName: string;
+  lastName: string;
+  phone: string | null;
+  userType: string;
+  emailVerified: boolean;
+  createdAt: string;
+  updatedAt: string;
+  doctorProfile?: {
+    specialty: string;
+    designation: string;
+    licenseNo: string;
+    fee: number;
+  } | null;
+  patientProfile?: {
+    id: string;
+    dob: string | null;
+    gender: string | null;
+    address: string | null;
+    emergencyContact: string | null;
+  } | null;
+}
 
 // Appointment API types
 export interface AppointmentCreateInput {
@@ -428,6 +656,8 @@ export interface AppointmentCreateInput {
   symptoms?: string | null;
   notes?: string | null;
   consultationType?: 'IN_PERSON' | 'VIDEO';
+  // Optional patientId for staff/admin booking on behalf of a patient
+  patientId?: string;
 }
 
 export interface AppointmentFilters {
@@ -928,6 +1158,22 @@ export const patientApi = {
   },
 
   /**
+   * Get all patients for staff (Staff Portal)
+   * GET /api/patients/staff
+   */
+  getStaffPatientList: async (
+    filters: DoctorPatientFilters
+  ): Promise<DoctorPatientListResponse> => {
+    const params = new URLSearchParams();
+    Object.entries(filters).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && value !== '') {
+        params.append(key, String(value));
+      }
+    });
+    return apiRequest<DoctorPatientListResponse>(`/api/patients/staff?${params.toString()}`);
+  },
+
+  /**
    * Get doctor's patient detail (for Patient Drawer)
    * GET /api/patients/doctor/:id
    */
@@ -1007,6 +1253,15 @@ export interface DoctorPrescriptionFilters {
   sortOrder?: 'asc' | 'desc';
 }
 
+// Prescription filters for the patient-scoped list endpoint
+export interface PatientPrescriptionFilters {
+  page?: number;
+  limit?: number;
+  search?: string;
+  sortBy?: string;
+  sortOrder?: 'asc' | 'desc';
+}
+
 // Prescription API functions
 export const prescriptionApi = {
   /**
@@ -1082,6 +1337,24 @@ export const prescriptionApi = {
    */
   getRecentByPatient: async (limit = 5): Promise<PrescriptionResponse[]> => {
     return apiRequest<PrescriptionResponse[]>(`/api/prescriptions/recent/patient?limit=${limit}`);
+  },
+
+  /**
+   * Get current patient's prescriptions with pagination, search, and sorting
+   * GET /api/prescriptions/patient
+   */
+  listPatientPrescriptions: async (
+    filters: PatientPrescriptionFilters = {}
+  ): Promise<PaginatedPrescriptionsResponse> => {
+    const params = new URLSearchParams();
+    Object.entries(filters).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && value !== '') {
+        params.append(key, String(value));
+      }
+    });
+    return apiRequest<PaginatedPrescriptionsResponse>(
+      `/api/prescriptions/patient?${params.toString()}`
+    );
   },
 
   /**

@@ -54,6 +54,9 @@ export default function DoctorProfilePage() {
     endDate
   );
 
+  // console.log('Doctor Data:', doctorData);
+  console.log('Schedule Data:', scheduleData);
+
   // Transform doctor data for components
   const doctor = useMemo(() => {
     if (!doctorData) return null;
@@ -73,6 +76,7 @@ export default function DoctorProfilePage() {
       .sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime())
       .forEach((slot) => {
         const date = new Date(slot.startTime);
+        console.log(date, slot.startTime);
         const dateKey = date.toISOString().split('T')[0];
         const hour = date.getHours();
 
@@ -122,14 +126,16 @@ export default function DoctorProfilePage() {
     if (selectedDate && slotsByDate.has(selectedDate)) {
       const daySlots = slotsByDate.get(selectedDate)!;
       if (daySlots.morning.length > 0)
-        slotsObj.Morning = daySlots.morning.map((time) => ({ time }));
+        slotsObj.Morning = [...new Set(daySlots.morning)].map((time) => ({ time }));
       if (daySlots.afternoon.length > 0)
-        slotsObj.Afternoon = daySlots.afternoon.map((time) => ({ time }));
+        slotsObj.Afternoon = [...new Set(daySlots.afternoon)].map((time) => ({ time }));
       if (daySlots.evening.length > 0)
-        slotsObj.Evening = daySlots.evening.map((time) => ({ time }));
+        slotsObj.Evening = [...new Set(daySlots.evening)].map((time) => ({ time }));
     }
     return slotsObj;
   }, [slotsByDate, selectedDate]);
+
+  // console.log('Slots:', slots);
 
   // Auto-select first available date/time
   useEffect(() => {
@@ -331,6 +337,7 @@ export default function DoctorProfilePage() {
             onBook={handleBook}
             onViewMoreDates={() => setNotice('More appointment dates will be available soon.')}
             onNotice={setNotice}
+            onBack={handleBack}
           />
         </div>
         <Reviews reviews={reviews} overallRating={4.9} />
