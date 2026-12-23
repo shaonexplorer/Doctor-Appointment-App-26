@@ -624,51 +624,86 @@ async function main() {
   // Hash password for all test users
   const passwordHash = await bcrypt.hash('Password123!', 12);
 
+  // Helper function to create user with Account record for BetterAuth credentials
+  async function createUserWithAuth(data: {
+    email: string;
+    firstName: string;
+    lastName: string;
+    name: string;
+    userType: UserType;
+    emailVerified?: boolean;
+  }) {
+    const user = await prisma.user.upsert({
+      where: { email: data.email },
+      update: {},
+      create: {
+        email: data.email,
+        passwordHash, // Keep for backward compatibility
+        firstName: data.firstName,
+        lastName: data.lastName,
+        name: data.name,
+        userType: data.userType,
+        emailVerified: data.emailVerified ?? true,
+      },
+    });
+
+    // Create Account record for BetterAuth credentials provider
+    // This is required for login to work - BetterAuth stores password hash in Account table
+    await prisma.account.upsert({
+      where: {
+        issuer_accountId: {
+          issuer: 'credentials',
+          accountId: user.id, // BetterAuth uses userId as accountId for credential provider
+        },
+      },
+      update: {
+        password: passwordHash,
+        userId: user.id,
+        providerId: 'credential',
+        accountId: user.id,
+      },
+      create: {
+        issuer: 'credentials',
+        providerId: 'credential', // BetterAuth uses 'credential' (singular) for email/password
+        accountId: user.id, // BetterAuth uses userId as accountId for credential provider
+        password: passwordHash,
+        userId: user.id,
+      },
+    });
+
+    return user;
+  }
+
   // Create admin user
-  const admin = await prisma.user.upsert({
-    where: { email: 'admin@doctorapp.com' },
-    update: {},
-    create: {
-      email: 'admin@doctorapp.com',
-      passwordHash,
-      firstName: 'System',
-      lastName: 'Admin',
-      name: 'System Admin',
-      userType: UserType.ADMIN,
-      emailVerified: true,
-    },
+  const admin = await createUserWithAuth({
+    email: 'admin@doctorapp.com',
+    firstName: 'System',
+    lastName: 'Admin',
+    name: 'System Admin',
+    userType: UserType.ADMIN,
+    emailVerified: true,
   });
   console.log('✅ Created admin user:', admin.email);
 
   // Create staff user
-  const staff = await prisma.user.upsert({
-    where: { email: 'staff@doctorapp.com' },
-    update: {},
-    create: {
-      email: 'staff@doctorapp.com',
-      passwordHash,
-      firstName: 'Front',
-      lastName: 'Desk',
-      name: 'Front Desk',
-      userType: UserType.STAFF,
-      emailVerified: true,
-    },
+  const staff = await createUserWithAuth({
+    email: 'staff@doctorapp.com',
+    firstName: 'Front',
+    lastName: 'Desk',
+    name: 'Front Desk',
+    userType: UserType.STAFF,
+    emailVerified: true,
   });
   console.log('✅ Created staff user:', staff.email);
 
   // Create patient users
-  const patient1 = await prisma.user.upsert({
-    where: { email: 'patient1@doctorapp.com' },
-    update: {},
-    create: {
-      email: 'patient1@doctorapp.com',
-      passwordHash,
-      firstName: 'Alice',
-      lastName: 'Johnson',
-      name: 'Alice Johnson',
-      userType: UserType.PATIENT,
-      emailVerified: true,
-    },
+  const patient1 = await createUserWithAuth({
+    email: 'patient1@doctorapp.com',
+    firstName: 'Alice',
+    lastName: 'Johnson',
+    name: 'Alice Johnson',
+    userType: UserType.PATIENT,
+    emailVerified: true,
   });
 
   await prisma.patientProfile.upsert({
@@ -684,18 +719,13 @@ async function main() {
   });
   console.log('✅ Created patient:', patient1.email);
 
-  const patient2 = await prisma.user.upsert({
-    where: { email: 'patient2@doctorapp.com' },
-    update: {},
-    create: {
-      email: 'patient2@doctorapp.com',
-      passwordHash,
-      firstName: 'Robert',
-      lastName: 'Williams',
-      name: 'Robert Williams',
-      userType: UserType.PATIENT,
-      emailVerified: true,
-    },
+  const patient2 = await createUserWithAuth({
+    email: 'patient2@doctorapp.com',
+    firstName: 'Robert',
+    lastName: 'Williams',
+    name: 'Robert Williams',
+    userType: UserType.PATIENT,
+    emailVerified: true,
   });
 
   await prisma.patientProfile.upsert({
@@ -716,19 +746,14 @@ async function main() {
   let doctorCount = 0;
 
   for (const doctorData of doctorsData) {
-    // Create user
-    const user = await prisma.user.upsert({
-      where: { email: doctorData.email },
-      update: {},
-      create: {
-        email: doctorData.email,
-        passwordHash,
-        firstName: doctorData.firstName,
-        lastName: doctorData.lastName,
-        name: `${doctorData.firstName} ${doctorData.lastName}`,
-        userType: UserType.DOCTOR,
-        emailVerified: true,
-      },
+    // Create user with Account record for BetterAuth credentials
+    const user = await createUserWithAuth({
+      email: doctorData.email,
+      firstName: doctorData.firstName,
+      lastName: doctorData.lastName,
+      name: `${doctorData.firstName} ${doctorData.lastName}`,
+      userType: UserType.DOCTOR,
+      emailVerified: true,
     });
 
     // Create doctor profile
