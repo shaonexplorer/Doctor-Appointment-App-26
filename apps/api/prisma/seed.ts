@@ -3,6 +3,7 @@
  * Creates initial data for development
  */
 
+import 'dotenv/config';
 import {
   PrismaClient,
   UserType,
