@@ -14,8 +14,10 @@ import { PrismaClient } from '@prisma/client';
 // Core infrastructure
 import { createBetterAuth } from './lib/auth';
 import { errorHandler, notFoundHandler, requestLogger } from './shared/middleware';
-import { connectRedis, disconnectRedis } from './lib/redis';
+// import { connectRedis, disconnectRedis } from './lib/redis';
 import { authRateLimiters } from './lib/rateLimiter';
+
+const _authRateLimiters = authRateLimiters;
 import { config } from './shared/config';
 import { getServerEnv } from './shared/config/env';
 
@@ -35,7 +37,7 @@ const app = express();
 const prisma = new PrismaClient();
 
 // Connect to Redis
-await connectRedis();
+// await connectRedis();
 
 // Initialize repositories (data access layer)
 const repositories: Repositories = createRepositories(prisma);
@@ -72,15 +74,15 @@ app.use(cookieParser());
 app.use(requestLogger);
 
 // Rate limiting - Redis-backed
-app.use('/api', authRateLimiters.api);
+// app.use('/api', authRateLimiters.api);
 
 // Stricter rate limiting for auth endpoints
-app.use('/api/auth/login', authRateLimiters.login);
-app.use('/api/auth/register', authRateLimiters.register);
-app.use('/api/auth/forgot-password', authRateLimiters.passwordReset);
-app.use('/api/auth/reset-password', authRateLimiters.passwordReset);
-app.use('/api/auth/verify-email', authRateLimiters.emailVerification);
-app.use('/api/auth/resend-verification', authRateLimiters.emailVerification);
+// app.use('/api/auth/login', authRateLimiters.login);
+// app.use('/api/auth/register', authRateLimiters.register);
+// app.use('/api/auth/forgot-password', authRateLimiters.passwordReset);
+// app.use('/api/auth/reset-password', authRateLimiters.passwordReset);
+// app.use('/api/auth/verify-email', authRateLimiters.emailVerification);
+// app.use('/api/auth/resend-verification', authRateLimiters.emailVerification);
 
 // API Routes
 app.use('/api/health', healthRouter);
@@ -115,7 +117,7 @@ process.on('SIGTERM', () => {
   void (async () => {
     console.log('SIGTERM received, shutting down gracefully...');
     await prisma.$disconnect();
-    await disconnectRedis();
+    // await disconnectRedis();
     process.exit(0);
   })();
 });
@@ -124,7 +126,7 @@ process.on('SIGINT', () => {
   void (async () => {
     console.log('SIGINT received, shutting down gracefully...');
     await prisma.$disconnect();
-    await disconnectRedis();
+    // await disconnectRedis();
     process.exit(0);
   })();
 });

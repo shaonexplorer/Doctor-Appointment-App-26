@@ -10,7 +10,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
 import { toast } from '@/components/ui/toast';
-import { LoginSchema, type LoginInput } from '@doctor-appointment-app/shared';
+import { LoginSchema, type LoginInput } from '../../../../../../packages/shared/src/schemas/index';
+
 import { useAuth } from '@/context/AuthContext';
 
 // Extend LoginInput to include rememberMe
@@ -96,6 +97,8 @@ export default function LoginPage() {
       rememberMe: false,
     },
   });
+
+  console.log('Errors:', errors); // Log errors for debugging
 
   const onSubmit = async (data: LoginInput): Promise<void> => {
     setLoading(true);

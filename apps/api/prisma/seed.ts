@@ -590,29 +590,6 @@ function generateSchedules(doctorId: string, startDate: Date, days: number = 30)
         status,
       });
     }
-
-    // Afternoon slots (1 PM - 4 PM) - 20 minute slots
-    const afternoonSlots = Math.floor(Math.random() * 6) + 3; // 3-8 slots (20 min each = ~1 to 2.6 hours)
-    for (let i = 0; i < afternoonSlots; i++) {
-      const slotStart = new Date(date);
-      slotStart.setHours(13, 0, 0, 0);
-      slotStart.setMinutes(slotStart.getMinutes() + i * 20);
-      const slotEnd = new Date(slotStart);
-      slotEnd.setMinutes(slotEnd.getMinutes() + 20);
-
-      const rand = Math.random();
-      let status = SlotStatus.AVAILABLE;
-      if (rand > 0.95)
-        status = SlotStatus.CANCELLED; // 5%
-      else if (rand > 0.8) status = SlotStatus.BOOKED; // 15%
-
-      schedules.push({
-        doctorId,
-        startTime: slotStart,
-        endTime: slotEnd,
-        status,
-      });
-    }
   }
 
   return schedules;
