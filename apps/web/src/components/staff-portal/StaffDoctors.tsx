@@ -33,6 +33,24 @@ import { env } from '@/lib/env';
 import { SPECIALTIES, DESIGNATIONS, CLINICS } from '@doctor-appointment-app/shared';
 import { DataTable } from './data-table';
 import { type DataTableFeatures } from './data-table-features';
+import {
+  useDoctors,
+  transformDoctorsToAdminFormat,
+  type AdminDoctorData,
+  type DoctorSearchFilters,
+} from '@/hooks/useDoctors';
+
+// Map backend availability to frontend availability types
+type AvailabilityStatus =
+  'Available' | 'In consultation' | 'On break' | 'Available at 10:45' | 'Off today';
+
+function mapAvailability(availability: string): AvailabilityStatus {
+  const lower = availability.toLowerCase();
+  if (lower.includes('available today')) return 'Available';
+  if (lower.includes('available this week')) return 'Available at 10:45';
+  if (lower.includes('next week')) return 'On break';
+  return 'Off today';
+}
 
 interface Doctor {
   id: string;
@@ -42,7 +60,7 @@ interface Doctor {
   clinic: string;
   today: number;
   next: string;
-  availability: 'Available' | 'In consultation' | 'On break' | 'Available at 10:45' | 'Off today';
+  availability: AvailabilityStatus;
   status: 'ACTIVE' | 'OFFLINE';
   patients: number;
   utilization: number;
@@ -78,80 +96,13 @@ const INITIAL_FORM_DATA: AddDoctorFormData = {
   bio: '',
 };
 
-const doctors: Doctor[] = [
-  {
-    id: 'DOC-001',
-    name: 'Dr. Michael Anderson',
-    initials: 'MA',
-    specialty: 'Cardiology',
-    clinic: 'MediBook Downtown',
-    today: 8,
-    next: '09:30 AM',
-    availability: 'Available',
-    status: 'ACTIVE',
-    patients: 248,
-    utilization: 88,
-  },
-  {
-    id: 'DOC-002',
-    name: 'Dr. Emily Carter',
-    initials: 'EC',
-    specialty: 'Internal Medicine',
-    clinic: 'MediBook Westside',
-    today: 6,
-    next: '10:00 AM',
-    availability: 'In consultation',
-    status: 'ACTIVE',
-    patients: 196,
-    utilization: 82,
-  },
-  {
-    id: 'DOC-003',
-    name: 'Dr. James Wilson',
-    initials: 'JW',
-    specialty: 'Neurology',
-    clinic: 'MediBook Downtown',
-    today: 4,
-    next: '11:00 AM',
-    availability: 'Available at 10:45',
-    status: 'ACTIVE',
-    patients: 84,
-    utilization: 54,
-  },
-  {
-    id: 'DOC-004',
-    name: 'Dr. Priya Shah',
-    initials: 'PS',
-    specialty: 'Dermatology',
-    clinic: 'MediBook Westside',
-    today: 3,
-    next: '01:30 PM',
-    availability: 'On break',
-    status: 'ACTIVE',
-    patients: 196,
-    utilization: 76,
-  },
-  {
-    id: 'DOC-005',
-    name: 'Dr. Robert Kim',
-    initials: 'RK',
-    specialty: 'Orthopedics',
-    clinic: 'MediBook East',
-    today: 0,
-    next: 'Tomorrow',
-    availability: 'Off today',
-    status: 'OFFLINE',
-    patients: 68,
-    utilization: 42,
-  },
-];
-
-const statCards = [
-  { label: 'Total doctors', value: '24', icon: Stethoscope, tone: 'blue' },
-  { label: 'Available now', value: '12', icon: CheckCircle2, tone: 'green' },
-  { label: 'In consultation', value: '8', icon: Clock3, tone: 'amber' },
-  { label: 'Avg utilization', value: '74.8%', icon: Activity, tone: 'purple' },
-] as const;
+// Default search filters
+const DEFAULT_FILTERS: DoctorSearchFilters = {
+  page: 1,
+  limit: 50,
+  sortBy: 'createdAt',
+  sortOrder: 'desc',
+};
 
 const toneStyles: Record<string, string> = {
   green: 'bg-emerald-50 text-emerald-600',
@@ -178,6 +129,79 @@ export function StaffDoctors() {
   const [formData, setFormData] = useState<AddDoctorFormData>(INITIAL_FORM_DATA);
   const [formErrors, setFormErrors] = useState<Partial<AddDoctorFormData>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [search, setSearch] = useState('');
+  const [specialtyFilter, setSpecialtyFilter] = useState('');
+
+  // Fetch doctors from API
+  const {
+    data: doctorsResponse,
+    isLoading,
+    error,
+    refetch,
+  } = useDoctors({
+    ...DEFAULT_FILTERS,
+    search: search || undefined,
+    specialty: specialtyFilter || undefined,
+  });
+
+  // Transform API data to AdminDoctorData format
+  const adminDoctors: AdminDoctorData[] = useMemo(
+    () => (doctorsResponse ? transformDoctorsToAdminFormat(doctorsResponse.data) : []),
+    [doctorsResponse]
+  );
+
+  // Map AdminDoctorData to the local Doctor interface for UI components
+  const doctors: Doctor[] = useMemo(
+    () =>
+      adminDoctors.map((d) => ({
+        id: d.id,
+        name: d.name,
+        initials: d.initials,
+        specialty: d.specialty,
+        clinic: d.clinic,
+        today: d.appointments, // Defaulted to 0 until stats API exists
+        next: d.next,
+        availability: mapAvailability(d.availability),
+        status: d.status === 'ACTIVE' ? 'ACTIVE' : 'OFFLINE',
+        patients: 0, // Would need stats API
+        utilization: d.utilization, // Defaulted to 0 until stats API exists
+      })),
+    [adminDoctors]
+  );
+
+  // Calculate stat cards from fetched data
+  const statCards = useMemo(
+    () => [
+      {
+        label: 'Total doctors',
+        value: doctors.length.toString(),
+        icon: Stethoscope,
+        tone: 'blue' as const,
+      },
+      {
+        label: 'Available now',
+        value: doctors.filter((d) => d.availability === 'Available').length.toString(),
+        icon: CheckCircle2,
+        tone: 'green' as const,
+      },
+      {
+        label: 'In consultation',
+        value: doctors.filter((d) => d.availability === 'In consultation').length.toString(),
+        icon: Clock3,
+        tone: 'amber' as const,
+      },
+      {
+        label: 'Avg utilization',
+        value:
+          doctors.length > 0
+            ? `${Math.round(doctors.reduce((sum, d) => sum + d.utilization, 0) / doctors.length)}%`
+            : '0%',
+        icon: Activity,
+        tone: 'purple' as const,
+      },
+    ],
+    [doctors]
+  );
 
   const action = (message: string) => {
     setNotice(message);
@@ -272,7 +296,7 @@ export function StaffDoctors() {
           enableHiding: false,
         }),
       ]),
-    [openDrawer, action]
+    [openDrawer]
   );
 
   const validateForm = (data: AddDoctorFormData): Partial<AddDoctorFormData> => {
@@ -381,6 +405,23 @@ export function StaffDoctors() {
 
   return (
     <section className="mt-8 space-y-5" aria-label="Doctor management">
+      {/* Loading state */}
+      {isLoading && (
+        <div className="flex items-center justify-center py-12">
+          <div className="border-primary h-8 w-8 animate-spin rounded-full border-b-2" />
+        </div>
+      )}
+
+      {/* Error state */}
+      {error && !isLoading && (
+        <Card className="border-destructive bg-destructive/5 p-5">
+          <p className="text-destructive font-medium">Failed to load doctors. Please try again.</p>
+          <Button variant="outline" size="sm" className="mt-2" onClick={() => refetch()}>
+            Retry
+          </Button>
+        </Card>
+      )}
+
       {/* Stat Cards */}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {statCards.map(({ label, value, icon: Icon, tone }) => (
@@ -414,6 +455,32 @@ export function StaffDoctors() {
               <UserPlus className="mr-2 size-4" />
               Add doctor
             </Button>
+          </div>
+        </div>
+
+        {/* Search and Filter Toolbar */}
+        <div className="mb-4 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-col gap-2 sm:w-full sm:flex-row">
+            <Input
+              placeholder="Search doctors, specialties, or clinics..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="w-full max-w-sm sm:w-64"
+              aria-label="Search doctors"
+            />
+            <Select value={specialtyFilter} onValueChange={setSpecialtyFilter}>
+              <SelectTrigger className="w-full max-w-xs">
+                <SelectValue placeholder="All specialties" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="">All specialties</SelectItem>
+                {SPECIALTIES.map((s) => (
+                  <SelectItem key={s} value={s}>
+                    {s}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
         </div>
 
@@ -764,7 +831,7 @@ function DoctorCard({ doctor, onView }: { doctor: Doctor; onView: () => void }) 
 
 function DoctorProfileDrawer({
   doctor,
-  onClose,
+  onClose: _onClose,
   onAction,
 }: {
   doctor: Doctor;
