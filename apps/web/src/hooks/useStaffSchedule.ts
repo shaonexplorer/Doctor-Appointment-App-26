@@ -10,12 +10,10 @@ import {
   appointmentApi,
   scheduleApi,
   doctorApi,
-  type DoctorAppointmentFilters,
   type DoctorAppointmentResponse,
   type PaginatedDoctorAppointmentsResponse,
   type ScheduleSlot,
   type DoctorSearchResult,
-  type PaginatedResponse,
 } from '@/lib/api';
 
 // Query keys for consistent caching
@@ -37,16 +35,41 @@ export type {
   DoctorSearchResult,
 };
 
+// Helper to calculate date boundaries in USER'S local timezone
+function getTodayBoundaries() {
+  const now = new Date();
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+  const todayEnd = new Date(todayStart.getTime() + 24 * 60 * 60 * 1000);
+  return {
+    dateFrom: todayStart.toISOString(),
+    dateTo: todayEnd.toISOString(),
+  };
+}
+
+function getWeekBoundaries(weekStart: string) {
+  // weekStart is expected to be ISO date string (YYYY-MM-DD)
+  const start = new Date(weekStart + 'T00:00:00');
+  const end = new Date(start);
+  end.setDate(start.getDate() + 7);
+  return {
+    dateFrom: start.toISOString(),
+    dateTo: end.toISOString(),
+  };
+}
+
 /**
  * Hook for fetching today's appointments for all doctors (staff view)
- * Uses the doctor appointments endpoint with dateRange: 'today'
+ * Uses explicit dateFrom/dateTo calculated in user's local timezone
+ * (avoids server timezone mismatch with database UTC timestamps)
  */
 export function useStaffTodayAppointments() {
+  const { dateFrom, dateTo } = getTodayBoundaries();
   return useQuery({
     queryKey: staffScheduleKeys.todayAppointments(),
     queryFn: () =>
       appointmentApi.getDoctorAppointments({
-        dateRange: 'today',
+        dateFrom,
+        dateTo,
         limit: 100, // Get more for today's view
         sortBy: 'slot.startTime',
         sortOrder: 'asc',
@@ -61,14 +84,16 @@ export function useStaffTodayAppointments() {
 
 /**
  * Hook for fetching weekly appointments for all doctors (staff view)
- * Uses the doctor appointments endpoint with dateRange: 'week'
+ * Uses explicit dateFrom/dateTo calculated from weekStart in user's local timezone
  */
 export function useStaffWeeklyAppointments(weekStart: string) {
+  const { dateFrom, dateTo } = getWeekBoundaries(weekStart);
   return useQuery({
     queryKey: staffScheduleKeys.weeklyAppointments(weekStart),
     queryFn: () =>
       appointmentApi.getDoctorAppointments({
-        dateRange: 'week',
+        dateFrom,
+        dateTo,
         limit: 200,
         sortBy: 'slot.startTime',
         sortOrder: 'asc',
@@ -151,7 +176,6 @@ export function transformAppointmentToScheduleEvent(
   appointment: DoctorAppointmentResponse
 ): ScheduleEvent {
   const startTime = new Date(appointment.slot.startTime);
-  const endTime = new Date(appointment.slot.endTime);
 
   // Format time as "9:00 AM" (12-hour format)
   const formattedTime = startTime.toLocaleTimeString('en-US', {
@@ -414,6 +438,210 @@ export function computeStatCards(
     { label: 'Doctors on duty', value: String(doctorsOnDuty), detail: 'All clinics' },
     { label: 'Blocked time', value: String(blockedToday), detail: 'Today' },
   ];
+}
+
+/**
+ * Staff Dashboard Metrics
+ */
+export interface StaffDashboardMetrics {
+  todayAppointments: number;
+  checkedInPatients: number;
+  waitingPatients: number;
+  completedConsultations: number;
+  pendingPayments: string; // Formatted currency string
+}
+
+/**
+ * Staff Dashboard Queue Item (for the appointment queue table)
+ */
+export interface StaffDashboardQueueItem {
+  id: string;
+  patient: string;
+  initials: string;
+  doctor: string;
+  time: string;
+  status: 'Waiting' | 'Checked In' | 'Confirmed' | 'Completed' | 'No-show';
+  payment: 'Paid' | 'Pending' | 'Refunded';
+  checkIn: string;
+  appointmentId: string;
+  slotId: string;
+}
+
+/**
+ * Hook for fetching staff dashboard metrics and today's appointment queue
+ * Combines today's appointments with computed metrics for the dashboard
+ */
+export function useStaffDashboard() {
+  const { dateFrom, dateTo } = getTodayBoundaries();
+
+  // Fetch today's appointments for all doctors
+  const todayAppointmentsQuery = useQuery({
+    queryKey: [...staffScheduleKeys.all, 'dashboard-appointments'],
+    queryFn: () =>
+      appointmentApi.getDoctorAppointments({
+        dateFrom,
+        dateTo,
+        limit: 200,
+        sortBy: 'slot.startTime',
+        sortOrder: 'asc',
+      }),
+    select: (data) => data.data,
+    staleTime: 30 * 1000,
+    gcTime: 5 * 60 * 1000,
+    retry: 1,
+    refetchOnWindowFocus: false,
+  });
+
+  // Fetch utilization stats
+  const utilizationStatsQuery = useQuery({
+    queryKey: staffScheduleKeys.utilizationStats(),
+    queryFn: () => appointmentApi.getDoctorUtilizationStats(),
+    staleTime: 60 * 1000,
+    gcTime: 5 * 60 * 1000,
+    retry: 1,
+    refetchOnWindowFocus: false,
+  });
+
+  // Fetch all doctors for doctor count
+  const doctorsQuery = useQuery({
+    queryKey: staffScheduleKeys.doctorsOnDuty('all'),
+    queryFn: () => doctorApi.searchDoctors({ limit: 50 }),
+    select: (data) => data.data,
+    staleTime: 5 * 60 * 1000,
+    gcTime: 10 * 60 * 1000,
+    retry: 1,
+    refetchOnWindowFocus: false,
+  });
+
+  // Compute metrics from appointments data
+  const metrics: StaffDashboardMetrics | undefined = todayAppointmentsQuery.data
+    ? computeDashboardMetrics(todayAppointmentsQuery.data)
+    : undefined;
+
+  // Transform appointments to queue items
+  const queue: StaffDashboardQueueItem[] | undefined = todayAppointmentsQuery.data
+    ? transformAppointmentsToQueueItems(todayAppointmentsQuery.data)
+    : undefined;
+
+  return {
+    metrics,
+    queue,
+    isLoading:
+      todayAppointmentsQuery.isLoading || utilizationStatsQuery.isLoading || doctorsQuery.isLoading,
+    isError:
+      todayAppointmentsQuery.isError || utilizationStatsQuery.isError || doctorsQuery.isError,
+    error: todayAppointmentsQuery.error || utilizationStatsQuery.error || doctorsQuery.error,
+    // Raw data for advanced use cases
+    todayAppointments: todayAppointmentsQuery.data,
+    utilizationStats: utilizationStatsQuery.data,
+    doctors: doctorsQuery.data,
+    refetch: () => {
+      void todayAppointmentsQuery.refetch();
+      void utilizationStatsQuery.refetch();
+      void doctorsQuery.refetch();
+    },
+  };
+}
+
+/**
+ * Compute dashboard metrics from today's appointments
+ */
+function computeDashboardMetrics(appointments: DoctorAppointmentResponse[]): StaffDashboardMetrics {
+  const todayAppointments = appointments.length;
+
+  // Count appointments by status
+  const checkedInPatients = appointments.filter(
+    (apt) => apt.status === 'COMPLETED' || apt.status === 'CHECKED_IN'
+  ).length;
+
+  const waitingPatients = appointments.filter(
+    (apt) => apt.status === 'SCHEDULED' || apt.status === 'CONFIRMED'
+  ).length;
+
+  const completedConsultations = appointments.filter((apt) => apt.status === 'COMPLETED').length;
+
+  // Calculate pending payments (sum of fees for appointments with PENDING payment status)
+  const pendingAmount = appointments
+    .filter((apt) => apt.paymentStatus === 'PENDING')
+    .reduce((sum, apt) => {
+      const fee = apt.doctorProfile?.fee || 0;
+      return sum + Number(fee);
+    }, 0);
+
+  // Format as currency
+  const pendingPayments = new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: 'USD',
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 0,
+  }).format(pendingAmount);
+
+  return {
+    todayAppointments,
+    checkedInPatients,
+    waitingPatients,
+    completedConsultations,
+    pendingPayments,
+  };
+}
+
+/**
+ * Transform backend appointments to queue items for the dashboard table
+ */
+function transformAppointmentsToQueueItems(
+  appointments: DoctorAppointmentResponse[]
+): StaffDashboardQueueItem[] {
+  const statusMap: Record<
+    string,
+    'Waiting' | 'Checked In' | 'Confirmed' | 'Completed' | 'No-show'
+  > = {
+    SCHEDULED: 'Confirmed',
+    CONFIRMED: 'Confirmed',
+    COMPLETED: 'Completed',
+    CHECKED_IN: 'Checked In',
+    CANCELLED: 'Completed', // Treat cancelled as completed for queue display
+    NO_SHOW: 'No-show',
+  };
+
+  const paymentMap: Record<string, 'Paid' | 'Pending' | 'Refunded'> = {
+    PENDING: 'Pending',
+    PAID: 'Paid',
+    REFUNDED: 'Refunded',
+  };
+
+  return appointments.map((apt) => {
+    const startTime = new Date(apt.slot.startTime);
+    const formattedTime = startTime.toLocaleTimeString('en-US', {
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+    });
+
+    const patientName = `${apt.patient.firstName} ${apt.patient.lastName}`;
+    const initials =
+      `${apt.patient.firstName.charAt(0)}${apt.patient.lastName.charAt(0)}`.toUpperCase();
+    const doctorName = `Dr. ${apt.doctor.firstName} ${apt.doctor.lastName}`;
+
+    // Determine check-in location
+    let checkIn = '—';
+    if (apt.status === 'COMPLETED' || apt.status === 'CHECKED_IN') {
+      // In a real app, this would come from a room assignment field
+      checkIn = `Room ${Math.floor(Math.random() * 200) + 100}`;
+    }
+
+    return {
+      id: apt.id,
+      patient: patientName,
+      initials,
+      doctor: doctorName,
+      time: formattedTime,
+      status: statusMap[apt.status] || 'Confirmed',
+      payment: paymentMap[apt.paymentStatus] || 'Pending',
+      checkIn,
+      appointmentId: apt.id,
+      slotId: apt.slotId,
+    };
+  });
 }
 
 // Type definitions for the UI

@@ -88,7 +88,7 @@ export function StaffAppointments() {
   // Use TanStack Query for fetching appointments with caching
   const { data, isLoading, error } = useStaffAppointments({
     status: ['SCHEDULED', 'COMPLETED', 'CANCELLED'],
-    // dateRange: 'today',
+    dateRange: 'today',
     sortBy: 'slot.startTime',
     sortOrder: 'desc',
   });

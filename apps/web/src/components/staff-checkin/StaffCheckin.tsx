@@ -7,13 +7,15 @@
 'use client';
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { useEffect } from 'react';
+import { useEffect, useCallback, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { DataTable } from './DataTable';
 import { cn } from '@/lib/utils';
 import { appointmentApi } from '@/lib/api';
 import { staffCheckinColumns } from './columns';
 import { toast } from '@/components/ui/toast';
+import { RefreshCw } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 
 // Query keys for consistent caching
 export const staffCheckinAppointmentKeys = {
@@ -80,47 +82,84 @@ function transformToAppointment(ui: DoctorAppointmentResponse): Appointment {
 }
 
 // Hook to fetch today's appointments using TanStack Query
+// Includes automatic refetching and manual refresh capability
 function useTodayAppointments() {
-  return useQuery({
+  const queryClient = useQueryClient();
+  const [lastRefetch, setLastRefetch] = useState<Date | null>(null);
+
+  // Calculate today's date boundaries in USER'S local timezone
+  // This ensures "today" matches the user's calendar day, not server timezone
+  const getTodayBoundaries = () => {
+    const now = new Date();
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+    const todayEnd = new Date(todayStart.getTime() + 24 * 60 * 60 * 1000);
+    return {
+      dateFrom: todayStart.toISOString(),
+      dateTo: todayEnd.toISOString(),
+    };
+  };
+
+  const query = useQuery({
     queryKey: staffCheckinAppointmentKeys.today(),
     queryFn: async () => {
+      const { dateFrom, dateTo } = getTodayBoundaries();
       const result = await appointmentApi.getDoctorAppointments({
-        dateRange: 'today',
+        dateFrom,
+        dateTo,
+        limit: 100, // Fetch more appointments for check-in dashboard
       });
+      // Debug: log raw response
+      console.log('[StaffCheckin] Raw API response:', result);
+      console.log('[StaffCheckin] Query boundaries:', { dateFrom, dateTo });
       // Transform each appointment to the UI format
-      return result.data.map(transformToAppointment);
+      const transformed = result.data.map(transformToAppointment);
+      console.log('[StaffCheckin] Transformed appointments:', transformed);
+      return transformed;
     },
-    staleTime: 60 * 1000, // 1 minute
+    staleTime: 30 * 1000, // 30 seconds - consider data stale after 30s for real-time check-in
     gcTime: 5 * 60 * 1000, // 5 minutes
-    retry: 1,
-    refetchOnWindowFocus: false,
+    retry: 2,
+    refetchOnWindowFocus: true, // Refetch when user returns to tab
+    refetchInterval: 60 * 1000, // Auto-refetch every 60 seconds for live check-in dashboard
+    refetchIntervalInBackground: false, // Don't refetch when tab is in background
   });
+
+  // Manual refresh function
+  const refresh = useCallback(() => {
+    setLastRefetch(new Date());
+    void queryClient.invalidateQueries({ queryKey: staffCheckinAppointmentKeys.today() });
+  }, [queryClient]);
+
+  return { ...query, refresh, lastRefetch };
 }
 
 export function StaffCheckin() {
   // Fetch today's appointments using TanStack Query (replaces useEffect)
-  const { data } = useTodayAppointments();
+  const { data, isLoading, isFetching, refresh, lastRefetch } = useTodayAppointments();
   const appointments = data ? data : [];
   const total = data ? data.length : 0;
 
   const queryClient = useQueryClient();
 
-  console.log(appointments, 'appointments data');
+  // Debug logging
+  console.log('[StaffCheckin] Appointments:', appointments);
+  console.log('[StaffCheckin] Total:', total);
+  console.log('[StaffCheckin] isLoading:', isLoading, 'isFetching:', isFetching);
 
   // Check-in mutation
   const checkInMutation = useMutation({
     mutationFn: (appointmentId: string) => appointmentApi.checkInPatient(appointmentId),
     onSuccess: () => {
       // Invalidate and refetch appointments
-      queryClient.invalidateQueries({ queryKey: staffCheckinAppointmentKeys.today() });
-      toast.add({
+      void queryClient.invalidateQueries({ queryKey: staffCheckinAppointmentKeys.today() });
+      void toast.add({
         type: 'success',
         title: 'Check-in successful',
         description: 'Patient has been checked in successfully',
       });
     },
     onError: (error: Error) => {
-      toast.add({
+      void toast.add({
         type: 'error',
         title: 'Check-in failed',
         description: error.message || 'Failed to check in patient',
@@ -205,79 +244,112 @@ export function StaffCheckin() {
                 Search by appointment ID, patient name, or doctor name.
               </p>
             </div>
+            <div className="flex items-center gap-2 sm:ml-4">
+              {lastRefetch && (
+                <span className="text-muted-foreground hidden text-xs sm:inline">
+                  Last updated: {lastRefetch.toLocaleTimeString()}
+                </span>
+              )}
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={refresh}
+                disabled={isFetching}
+                aria-label="Refresh appointments"
+                className="gap-1"
+              >
+                <RefreshCw className={cn('size-4', isFetching && 'animate-spin')} />
+                <span className="hidden sm:inline">Refresh</span>
+              </Button>
+            </div>
           </div>
         </div>
 
-        <DataTable
-          columns={staffCheckinColumns}
-          data={appointments}
-          searchPlaceholder="Search appointments (ID, patient, doctor)..."
-          searchKey="patientName"
-          enableRowSelection
-          enableColumnVisibility
-          enableGlobalFilter
-          showPageSizeSelector
-          pageSizeOptions={[10, 25, 50, 100]}
-          initialPageSize={10}
-          emptyMessage="No appointments found"
-          emptyDescription="No appointments match your search criteria."
-          stickyHeader
-          showRowNumbers
-        />
+        {/* Loading skeleton */}
+        {isLoading && (
+          <div className="space-y-3" aria-busy="true" aria-label="Loading appointments">
+            {[...Array(5)].map((_, i) => (
+              <div key={i} className="animate-pulse">
+                <div className="bg-muted/50 h-12 rounded-xl" />
+              </div>
+            ))}
+          </div>
+        )}
 
-        {/* Mobile Card View */}
-        <div className="p-4 md:hidden">
-          {appointments.length === 0 && (
-            <div className="text-muted-foreground p-10 text-center text-sm">
-              <svg
-                className="text-primary/60 mx-auto size-6"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={2}
-              >
-                <circle cx="11" cy="11" r="8" />
-                <line x1="21" y1="21" x2="16.65" y2="16.65" />
-              </svg>
-              <p className="mt-2 font-semibold">No appointments found</p>
-            </div>
-          )}
-          {appointments.map((a) => (
-            <div
-              key={a.id}
-              className={cn(
-                'mb-2 flex items-center gap-3 rounded-xl border p-3',
-                getStatusBadgeClass(a.status)
+        {!isLoading && (
+          <>
+            <DataTable
+              columns={staffCheckinColumns}
+              data={appointments}
+              searchPlaceholder="Search appointments (ID, patient, doctor)..."
+              searchKey="patientName"
+              enableRowSelection
+              enableColumnVisibility
+              enableGlobalFilter
+              showPageSizeSelector
+              pageSizeOptions={[10, 25, 50, 100]}
+              initialPageSize={10}
+              emptyMessage="No appointments found"
+              emptyDescription="No appointments match your search criteria."
+              stickyHeader
+              showRowNumbers
+            />
+
+            {/* Mobile Card View */}
+            <div className="p-4 md:hidden">
+              {appointments.length === 0 && (
+                <div className="text-muted-foreground p-10 text-center text-sm">
+                  <svg
+                    className="text-primary/60 mx-auto size-6"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth={2}
+                  >
+                    <circle cx="11" cy="11" r="8" />
+                    <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                  </svg>
+                  <p className="mt-2 font-semibold">No appointments found</p>
+                </div>
               )}
-            >
-              <span className="bg-primary text-primary-foreground grid size-8 place-items-center rounded-full text-xs font-black">
-                {a.id.substring(0, 2)}
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-bold">{a.patientName}</p>
-                <p className="text-muted-foreground text-xs">
-                  {a.doctor} · {a.time}
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                <Badge
-                  variant={
-                    a.status === 'Waiting'
-                      ? 'warning'
-                      : a.status === 'Checked In'
-                        ? 'success'
-                        : a.status === 'Completed'
-                          ? 'success'
-                          : 'default'
-                  }
-                  className="text-xs"
+              {appointments.map((a) => (
+                <div
+                  key={a.id}
+                  className={cn(
+                    'mb-2 flex items-center gap-3 rounded-xl border p-3',
+                    getStatusBadgeClass(a.status)
+                  )}
                 >
-                  {a.status}
-                </Badge>
-              </div>
+                  <span className="bg-primary text-primary-foreground grid size-8 place-items-center rounded-full text-xs font-black">
+                    {a.id.substring(0, 2)}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-bold">{a.patientName}</p>
+                    <p className="text-muted-foreground text-xs">
+                      {a.doctor} · {a.time}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Badge
+                      variant={
+                        a.status === 'Waiting'
+                          ? 'warning'
+                          : a.status === 'Checked In'
+                            ? 'success'
+                            : a.status === 'Completed'
+                              ? 'success'
+                              : 'default'
+                      }
+                      className="text-xs"
+                    >
+                      {a.status}
+                    </Badge>
+                  </div>
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
+          </>
+        )}
       </section>
 
       {/* Waiting queue sidebar */}

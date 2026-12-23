@@ -735,31 +735,39 @@ export class AppointmentService {
     } = filters;
     const skip = (page - 1) * limit;
 
-    // Handle dateRange filter - convert to dateFrom/dateTo
+    // Handle dateRange filter - convert to dateFrom/dateTo using LOCAL time to match user's timezone
+    // This ensures "today" means the user's local calendar day, consistent with dashboard stats
     let resolvedDateFrom = dateFrom;
     let resolvedDateTo = dateTo;
 
     if (dateRange && dateRange !== 'custom') {
       const now = new Date();
-      const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      // Create local midnight for today (matches getDoctorDashboardStats behavior)
+      const todayStartLocal = new Date(now.getFullYear(), now.getMonth(), now.getDate());
 
       switch (dateRange) {
-        case 'today':
-          resolvedDateFrom = todayStart.toISOString();
-          resolvedDateTo = new Date(todayStart.getTime() + 24 * 60 * 60 * 1000).toISOString();
+        case 'today': {
+          resolvedDateFrom = todayStartLocal.toISOString();
+          // Use exclusive upper bound (next day local midnight)
+          resolvedDateTo = new Date(todayStartLocal.getTime() + 24 * 60 * 60 * 1000).toISOString();
           break;
-        case 'week':
-          const weekStart = new Date(todayStart);
-          weekStart.setDate(weekStart.getDate() - weekStart.getDay()); // Start of week (Sunday)
-          resolvedDateFrom = weekStart.toISOString();
-          resolvedDateTo = new Date(weekStart.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString();
+        }
+        case 'week': {
+          const weekStartLocal = new Date(todayStartLocal);
+          weekStartLocal.setDate(weekStartLocal.getDate() - weekStartLocal.getDay()); // Start of week (Sunday) local
+          resolvedDateFrom = weekStartLocal.toISOString();
+          resolvedDateTo = new Date(
+            weekStartLocal.getTime() + 7 * 24 * 60 * 60 * 1000
+          ).toISOString();
           break;
-        case 'month':
-          const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-          resolvedDateFrom = monthStart.toISOString();
-          const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 1);
-          resolvedDateTo = monthEnd.toISOString();
+        }
+        case 'month': {
+          const monthStartLocal = new Date(now.getFullYear(), now.getMonth(), 1);
+          resolvedDateFrom = monthStartLocal.toISOString();
+          const monthEndLocal = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+          resolvedDateTo = monthEndLocal.toISOString();
           break;
+        }
       }
     }
 
@@ -794,16 +802,17 @@ export class AppointmentService {
     }
 
     // Filter by slot startTime (appointment date/time), not createdAt
+    // Use gte (inclusive) for lower bound and lt (exclusive) for upper bound to avoid timezone edge cases
     if (resolvedDateFrom || resolvedDateTo) {
       (where as Record<string, unknown>).slot = {
         startTime: {},
       };
       if (resolvedDateFrom)
-        (where.slot as Record<string, { gte?: Date; lte?: Date }>).startTime.gte = new Date(
+        (where.slot as Record<string, { gte?: Date; lt?: Date }>).startTime.gte = new Date(
           resolvedDateFrom
         );
       if (resolvedDateTo)
-        (where.slot as Record<string, { gte?: Date; lte?: Date }>).startTime.lte = new Date(
+        (where.slot as Record<string, { gte?: Date; lt?: Date }>).startTime.lt = new Date(
           resolvedDateTo
         );
     }

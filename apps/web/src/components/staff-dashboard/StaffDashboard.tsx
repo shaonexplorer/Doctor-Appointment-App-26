@@ -1,58 +1,15 @@
 'use client';
 
-import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { CalendarDays, ClipboardCheck, CreditCard, Stethoscope, Users } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-
-const queue = [
-  {
-    patient: 'Sarah Johnson',
-    initials: 'SJ',
-    doctor: 'Dr. Michael Anderson',
-    time: '09:30 AM',
-    status: 'Checked In',
-    payment: 'Paid',
-    check: 'Room 204',
-  },
-  {
-    patient: 'Robert Williams',
-    initials: 'RW',
-    doctor: 'Dr. Emily Carter',
-    time: '10:00 AM',
-    status: 'Waiting',
-    payment: 'Pending',
-    check: 'Front desk',
-  },
-  {
-    patient: 'Jessica Brown',
-    initials: 'JB',
-    doctor: 'Dr. Michael Anderson',
-    time: '10:30 AM',
-    status: 'Confirmed',
-    payment: 'Paid',
-    check: '—',
-  },
-  {
-    patient: 'David Miller',
-    initials: 'DM',
-    doctor: 'Dr. James Wilson',
-    time: '11:00 AM',
-    status: 'Checked In',
-    payment: 'Paid',
-    check: 'Room 108',
-  },
-  {
-    patient: 'Maria Garcia',
-    initials: 'MG',
-    doctor: 'Dr. Emily Carter',
-    time: '11:30 AM',
-    status: 'Confirmed',
-    payment: 'Pending',
-    check: '—',
-  },
-];
+import { Skeleton } from '@/components/ui/skeleton';
+import {
+  useStaffDashboard,
+  type StaffDashboardMetrics,
+  type StaffDashboardQueueItem,
+} from '@/hooks/useStaffSchedule';
 
 const statusTone: Record<string, string> = {
   Waiting: 'bg-[#fff3e7] text-[#b8782f]',
@@ -72,14 +29,8 @@ const actionRoutes: Record<string, string> = {
 
 export function StaffDashboard() {
   const router = useRouter();
-  const [query] = useState('');
-  const filtered = useMemo(
-    () =>
-      queue.filter((row) =>
-        `${row.patient} ${row.doctor}`.toLowerCase().includes(query.toLowerCase())
-      ),
-    [query]
-  );
+
+  const { metrics, queue, isLoading, isError, error, refetch } = useStaffDashboard();
 
   const handleAction = (label: string) => {
     const route = actionRoutes[label];
@@ -88,36 +39,106 @@ export function StaffDashboard() {
     }
   };
 
+  // Skeleton loading state
+  if (isLoading) {
+    return (
+      <div className="mt-8 flex flex-col gap-5">
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+          {Array.from({ length: 5 }).map((_, i) => (
+            <div key={i} className="border-border bg-card rounded-2xl border p-4 shadow-sm">
+              <Skeleton className="mb-3 h-8 w-24 rounded-lg" />
+              <Skeleton className="h-4 w-3/4 rounded" />
+            </div>
+          ))}
+        </div>
+        <section className="border-border bg-card rounded-2xl border shadow-sm">
+          <div className="border-border flex flex-col gap-3 border-b p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
+            <div>
+              <Skeleton className="h-5 w-48" />
+              <Skeleton className="mt-1 h-3 w-64" />
+            </div>
+            <Skeleton className="h-10 w-36" />
+          </div>
+          <div className="p-6">
+            <Skeleton className="mb-4 h-8 w-full max-w-md" />
+            <div className="space-y-3">
+              {Array.from({ length: 5 }).map((_, i) => (
+                <Skeleton key={i} className="h-12 w-full" />
+              ))}
+            </div>
+          </div>
+        </section>
+      </div>
+    );
+  }
+
+  // Error state
+  if (isError) {
+    return (
+      <div className="mt-8 flex flex-col gap-5">
+        <div className="border-border bg-card rounded-2xl border p-6 text-center shadow-sm">
+          <p className="text-destructive mb-4">Failed to load dashboard data</p>
+          <p className="text-muted-foreground mb-4 text-sm">
+            {error?.message || 'Please try again later'}
+          </p>
+          <Button variant="outline" onClick={refetch}>
+            Retry
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  // Safe defaults for when data is undefined
+  const safeMetrics: StaffDashboardMetrics = metrics ?? {
+    todayAppointments: 0,
+    checkedInPatients: 0,
+    waitingPatients: 0,
+    completedConsultations: 0,
+    pendingPayments: '$0',
+  };
+
+  const safeQueue: StaffDashboardQueueItem[] = queue ?? [];
+
   return (
     <div className="mt-8 flex flex-col gap-5">
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
-        <Metric label="Today's appointments" value="24" tone="bg-[#edf3ff] text-primary" />
-        <Metric label="Checked-in patients" value="8" tone="bg-[#e9f8f3] text-[#258c70]" />
-        <Metric label="Waiting patients" value="3" tone="bg-[#fff3e7] text-[#d68b42]" />
-        <Metric label="Completed consultations" value="11" tone="bg-[#f1edff] text-[#7864c8]" />
-        <Metric label="Pending payments" value="$1,240" tone="bg-[#fff0ef] text-[#c9776d]" />
+        <Metric
+          label="Today's appointments"
+          value={String(safeMetrics.todayAppointments)}
+          tone="bg-[#edf3ff] text-primary"
+        />
+        <Metric
+          label="Checked-in patients"
+          value={String(safeMetrics.checkedInPatients)}
+          tone="bg-[#e9f8f3] text-[#258c70]"
+        />
+        <Metric
+          label="Waiting patients"
+          value={String(safeMetrics.waitingPatients)}
+          tone="bg-[#fff3e7] text-[#d68b42]"
+        />
+        <Metric
+          label="Completed consultations"
+          value={String(safeMetrics.completedConsultations)}
+          tone="bg-[#f1edff] text-[#7864c8]"
+        />
+        <Metric
+          label="Pending payments"
+          value={safeMetrics.pendingPayments}
+          tone="bg-[#fff0ef] text-[#c9776d]"
+        />
       </div>
       <section className="border-border bg-card rounded-2xl border shadow-sm">
         <div className="border-border flex flex-col gap-3 border-b p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
           <div>
             <h2 className="font-bold">Today's appointment queue</h2>
             <p className="text-muted-foreground mt-1 text-xs">
-              {filtered.length} appointments need attention today
+              {safeQueue.length} appointments need attention today
             </p>
           </div>
           <Button onClick={() => handleAction('Book appointment')}>Book appointment</Button>
         </div>
-        {/* <div className="border-border flex flex-col gap-3 border-b p-4">
-          <label className="relative min-w-[220px] flex-1">
-            <input
-              aria-label="Search queue"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search patient or doctor..."
-              className="border-border bg-background focus:border-primary focus:ring-primary/15 h-10 w-full rounded-xl border pr-3 pl-9 text-xs outline-none focus:ring-2"
-            />
-          </label>
-        </div> */}
         <div className="hidden overflow-x-auto md:block">
           <table className="w-full text-left text-sm">
             <thead className="bg-secondary/60 text-muted-foreground text-[10px] font-bold tracking-wider uppercase">
@@ -132,15 +153,20 @@ export function StaffDashboard() {
               </tr>
             </thead>
             <tbody className="divide-border divide-y">
-              {filtered.map((row) => (
-                <QueueRow key={row.patient} row={row} onAction={handleAction} />
+              {safeQueue.map((row) => (
+                <QueueRow key={row.id} row={row} onAction={handleAction} />
               ))}
             </tbody>
           </table>
+          {safeQueue.length === 0 && (
+            <div className="text-muted-foreground p-6 text-center">
+              No appointments scheduled for today.
+            </div>
+          )}
         </div>
         <div className="flex flex-col gap-3 p-4 md:hidden">
-          {filtered.map((row) => (
-            <div key={row.patient} className="border-border rounded-xl border p-4">
+          {safeQueue.map((row) => (
+            <div key={row.id} className="border-border rounded-xl border p-4">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
                   <div className="text-primary grid size-9 place-items-center rounded-full bg-[#d9e8ff] text-xs font-bold">
@@ -176,6 +202,11 @@ export function StaffDashboard() {
               </Button>
             </div>
           ))}
+          {safeQueue.length === 0 && (
+            <div className="text-muted-foreground p-6 text-center">
+              No appointments scheduled for today.
+            </div>
+          )}
         </div>
       </section>
       <section>
@@ -212,7 +243,7 @@ function QueueRow({
   row,
   onAction,
 }: {
-  row: (typeof queue)[number];
+  row: StaffDashboardQueueItem;
   onAction: (text: string) => void;
 }) {
   return (
@@ -231,7 +262,7 @@ function QueueRow({
         <Badge className={statusTone[row.status]}>{row.status}</Badge>
       </td>
       <td className="px-6 py-4 text-xs font-semibold">{row.payment}</td>
-      <td className="text-muted-foreground px-6 py-4 text-xs">{row.check}</td>
+      <td className="text-muted-foreground px-6 py-4 text-xs">{row.checkIn}</td>
       <td className="px-6 py-4">
         <Button variant="outline" size="xs" onClick={() => onAction(`${row.patient} checked in`)}>
           {row.status === 'Checked In' ? 'Open' : 'Check in'}
