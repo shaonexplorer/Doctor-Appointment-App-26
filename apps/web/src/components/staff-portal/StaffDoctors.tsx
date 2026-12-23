@@ -835,7 +835,7 @@ function DoctorProfileDrawer({
   onAction,
 }: {
   doctor: Doctor;
-  onClose: () => void;
+  _onClose: () => void;
   onAction: (message: string) => void;
 }) {
   return (
