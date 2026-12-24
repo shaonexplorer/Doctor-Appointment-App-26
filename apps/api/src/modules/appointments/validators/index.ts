@@ -12,6 +12,7 @@ import {
   AppointmentUpdateSchema,
   AppointmentFiltersSchema,
   PaginationParamsSchema,
+  PaymentStatus,
 } from '@doctor-appointment-app/shared';
 import type {
   AppointmentCreateInput,
@@ -65,6 +66,7 @@ export const DoctorRescheduleAppointmentSchema = z.object({
 
 export const DoctorCheckInSchema = z.object({
   notes: z.string().max(500).optional().nullable(),
+  paymentStatus: z.enum([PaymentStatus.PENDING, PaymentStatus.PAID]).optional(),
 });
 
 export const DoctorCompleteAppointmentSchema = z.object({

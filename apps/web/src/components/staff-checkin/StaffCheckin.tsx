@@ -7,12 +7,13 @@
 'use client';
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useCallback, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { DataTable } from './DataTable';
 import { cn } from '@/lib/utils';
 import { appointmentApi } from '@/lib/api';
 import { staffCheckinColumns } from './columns';
+import { CheckInDialog } from './CheckInDialog';
 import { toast } from '@/components/ui/toast';
 import { RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -141,6 +142,14 @@ export function StaffCheckin() {
 
   const queryClient = useQueryClient();
 
+  // Track which appointments are currently being checked in (drives button loading/disabled state)
+  const [checkingIn, setCheckingIn] = useState<Set<string>>(new Set());
+  // Confirmation dialog state for the check-in flow
+  const [checkInDialog, setCheckInDialog] = useState<{
+    open: boolean;
+    appointmentId: string | null;
+  }>({ open: false, appointmentId: null });
+
   // Debug logging
   console.log('[StaffCheckin] Appointments:', appointments);
   console.log('[StaffCheckin] Total:', total);
@@ -148,7 +157,16 @@ export function StaffCheckin() {
 
   // Check-in mutation
   const checkInMutation = useMutation({
-    mutationFn: (appointmentId: string) => appointmentApi.checkInPatient(appointmentId),
+    mutationFn: ({
+      appointmentId,
+      paymentStatus,
+    }: {
+      appointmentId: string;
+      paymentStatus: 'PENDING' | 'PAID';
+    }) => appointmentApi.checkInPatient(appointmentId, undefined, paymentStatus),
+    onMutate: ({ appointmentId }) => {
+      setCheckingIn((prev) => new Set([...prev, appointmentId]));
+    },
     onSuccess: () => {
       // Invalidate and refetch appointments
       void queryClient.invalidateQueries({ queryKey: staffCheckinAppointmentKeys.today() });
@@ -165,28 +183,27 @@ export function StaffCheckin() {
         description: error.message || 'Failed to check in patient',
       });
     },
+    // Always remove the appointment from the checking-in set once the mutation settles
+    onSettled: (_data, _error, { appointmentId }) => {
+      setCheckingIn((prev) => {
+        const next = new Set(prev);
+        next.delete(appointmentId);
+        return next;
+      });
+    },
   });
 
-  // Handle check-in action from table
-  useEffect(() => {
-    const handleCheckIn = (event: CustomEvent<{ appointmentId: string; patientName: string }>) => {
-      const { appointmentId } = event.detail;
-      checkInMutation.mutate(appointmentId);
-    };
-
-    window.addEventListener('staff-checkin:check-in', handleCheckIn as EventListener);
-
-    return () => {
-      window.removeEventListener('staff-checkin:check-in', handleCheckIn as EventListener);
-    };
-  }, [checkInMutation]);
+  // Handle check-in action from the table: open the confirmation dialog
+  const handleCheckIn = useCallback((appointmentId: string) => {
+    setCheckInDialog({ open: true, appointmentId });
+  }, []);
 
   // Get badge classes for a given status
   const getStatusBadgeClass = (status: string) => {
     const lower = status.toLowerCase();
     return lower.includes('waiting') || lower.includes('pending')
       ? statusBadgeClasses.waiting
-      : lower.includes('checked in') || lower.includes('checked-in')
+      : lower.includes('checked in') || lower.includes('checked-in') || lower.includes('checked_in')
         ? statusBadgeClasses.checkedIn
         : lower.includes('consultation')
           ? statusBadgeClasses.inConsultation
@@ -198,8 +215,13 @@ export function StaffCheckin() {
   };
 
   // Stats for the metric cards
+  const isCheckedIn = (status: string) => {
+    const lower = status.toLowerCase();
+    return lower === 'checked in' || lower === 'checked-in' || lower === 'checked_in';
+  };
+
   const waitingCount = appointments.filter((a) => a.status === 'Waiting').length;
-  const checkedInCount = appointments.filter((a) => a.status === 'Checked In').length;
+  const checkedInCount = appointments.filter((a) => isCheckedIn(a.status)).length;
   const pendingPaymentsCount = appointments.filter((a) => a.payment === 'Pending').length;
 
   return (
@@ -279,7 +301,7 @@ export function StaffCheckin() {
         {!isLoading && (
           <>
             <DataTable
-              columns={staffCheckinColumns}
+              columns={staffCheckinColumns({ onCheckIn: handleCheckIn, checkingIn })}
               data={appointments}
               searchPlaceholder="Search appointments (ID, patient, doctor)..."
               searchKey="patientName"
@@ -334,11 +356,9 @@ export function StaffCheckin() {
                       variant={
                         a.status === 'Waiting'
                           ? 'warning'
-                          : a.status === 'Checked In'
+                          : isCheckedIn(a.status) || a.status === 'Completed'
                             ? 'success'
-                            : a.status === 'Completed'
-                              ? 'success'
-                              : 'default'
+                            : 'default'
                       }
                       className="text-xs"
                     >
@@ -399,6 +419,22 @@ export function StaffCheckin() {
           )}
         </div>
       </section>
+
+      {/* Confirm patient check-in dialog */}
+      {checkInDialog.open && checkInDialog.appointmentId && (
+        <CheckInDialog
+          open={checkInDialog.open}
+          onOpenChange={(open: boolean) =>
+            setCheckInDialog({ open, appointmentId: checkInDialog.appointmentId })
+          }
+          appointment={appointments.find((a) => a.id === checkInDialog.appointmentId)!}
+          onConfirm={(appointmentId: string, paymentStatus: 'PENDING' | 'PAID') => {
+            setCheckInDialog({ open: false, appointmentId: null });
+            checkInMutation.mutate({ appointmentId, paymentStatus });
+          }}
+          checkingIn={checkInMutation.isPending && checkingIn.has(checkInDialog.appointmentId!)}
+        />
+      )}
     </div>
   );
 }

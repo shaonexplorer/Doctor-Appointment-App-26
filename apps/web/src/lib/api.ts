@@ -1019,10 +1019,14 @@ export const appointmentApi = {
    * Check in patient (doctor/staff)
    * PATCH /api/appointments/doctor/:id/check-in
    */
-  checkInPatient: async (id: string, notes?: string): Promise<DoctorAppointmentResponse> => {
+  checkInPatient: async (
+    id: string,
+    notes?: string,
+    paymentStatus?: 'PENDING' | 'PAID'
+  ): Promise<DoctorAppointmentResponse> => {
     return apiRequest<DoctorAppointmentResponse>(`/api/appointments/doctor/${id}/check-in`, {
       method: 'PATCH',
-      body: JSON.stringify({ notes }),
+      body: JSON.stringify({ notes, paymentStatus }),
     });
   },
 

@@ -423,7 +423,8 @@ export class AppointmentController {
         req.params.id,
         req.user!.id,
         req.user!.userType,
-        validatedData.notes
+        validatedData.notes,
+        validatedData.paymentStatus
       );
       res.json(buildSuccessResponse(appointment));
     } catch (error) {

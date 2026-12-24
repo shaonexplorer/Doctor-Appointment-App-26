@@ -19,6 +19,7 @@ export interface Appointment {
   notes: string | null;
   consultationType: ConsultationType;
   status: AppointmentStatus;
+  checkedAt: Date | null;
   paymentStatus: PaymentStatus;
   createdAt: Date;
   updatedAt: Date;

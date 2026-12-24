@@ -105,6 +105,7 @@ model Appointment {
   doctorId         String
   slotId           String            @unique
   status           AppointmentStatus @default(SCHEDULED)
+  checkedAt        DateTime?
   symptoms         String?
   notes            String?
   paymentStatus    PaymentStatus     @default(PENDING)
@@ -223,6 +224,7 @@ enum SlotStatus {
 
 enum AppointmentStatus {
   SCHEDULED
+  CHECKED_IN
   COMPLETED
   CANCELLED
   NO_SHOW

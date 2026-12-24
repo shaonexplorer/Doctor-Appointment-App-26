@@ -1339,7 +1339,8 @@ export class AppointmentService {
     appointmentId: string,
     userId: string,
     userType: UserType,
-    notes?: string | null
+    notes?: string | null,
+    paymentStatus?: 'PENDING' | 'PAID' | null
   ): Promise<Appointment> {
     const appointment = await this.appointmentRepository.findById(appointmentId);
     if (!appointment) {
@@ -1362,10 +1363,13 @@ export class AppointmentService {
       );
     }
 
-    // Update appointment status and add check-in notes
+    // Update appointment status to CHECKED_IN, record check-in timestamp,
+    // and optionally update payment status
     const updatedAppointment = await this.appointmentRepository.update(appointmentId, {
-      status: AppointmentStatus.SCHEDULED, // Status stays SCHEDULED, but we could add a check-in timestamp
+      status: AppointmentStatus.CHECKED_IN,
+      checkedAt: new Date(),
       notes: notes ? `${appointment.notes || ''}\n[Check-in]: ${notes}`.trim() : appointment.notes,
+      ...(paymentStatus ? { paymentStatus } : {}),
     });
 
     // Send check-in notification to patient (use appointment's doctor)

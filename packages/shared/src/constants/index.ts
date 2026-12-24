@@ -47,6 +47,7 @@ export const SLOT_STATUS_COLORS: Record<SlotStatus, string> = {
 // Appointment status
 export enum AppointmentStatus {
   SCHEDULED = 'SCHEDULED',
+  CHECKED_IN = 'CHECKED_IN',
   COMPLETED = 'COMPLETED',
   CANCELLED = 'CANCELLED',
   NO_SHOW = 'NO_SHOW',
@@ -54,6 +55,7 @@ export enum AppointmentStatus {
 
 export const APPOINTMENT_STATUS_LABELS: Record<AppointmentStatus, string> = {
   [AppointmentStatus.SCHEDULED]: 'Scheduled',
+  [AppointmentStatus.CHECKED_IN]: 'Checked In',
   [AppointmentStatus.COMPLETED]: 'Completed',
   [AppointmentStatus.CANCELLED]: 'Cancelled',
   [AppointmentStatus.NO_SHOW]: 'No Show',
@@ -61,6 +63,7 @@ export const APPOINTMENT_STATUS_LABELS: Record<AppointmentStatus, string> = {
 
 export const APPOINTMENT_STATUS_COLORS: Record<AppointmentStatus, string> = {
   [AppointmentStatus.SCHEDULED]: 'bg-cobalt-100 text-cobalt-800',
+  [AppointmentStatus.CHECKED_IN]: 'bg-emerald-100 text-emerald-800',
   [AppointmentStatus.COMPLETED]: 'bg-emerald-100 text-emerald-800',
   [AppointmentStatus.CANCELLED]: 'bg-red-100 text-red-800',
   [AppointmentStatus.NO_SHOW]: 'bg-amber-100 text-amber-800',
