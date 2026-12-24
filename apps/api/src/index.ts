@@ -15,9 +15,9 @@ import { PrismaClient } from '@prisma/client';
 import { createBetterAuth } from './lib/auth';
 import { errorHandler, notFoundHandler, requestLogger } from './shared/middleware';
 // import { connectRedis, disconnectRedis } from './lib/redis';
-import { authRateLimiters } from './lib/rateLimiter';
+// import { authRateLimiters } from './lib/rateLimiter';
 
-const _authRateLimiters = authRateLimiters;
+// const _authRateLimiters = authRateLimiters;
 import { config } from './shared/config';
 import { getServerEnv } from './shared/config/env';
 
