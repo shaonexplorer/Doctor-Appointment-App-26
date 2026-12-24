@@ -58,13 +58,13 @@ export class AuthController {
 
       const result = await this.authService.register(validatedData);
 
-      // Set session cookie
-      setSessionCookie(res, result.session.token);
-
+      // Note: registration does not create a session. Setting a session cookie here would
+      // overwrite the caller's existing session (e.g. staff registering a patient), causing
+      // subsequent authenticated requests to fail with 401. Users establish a session via
+      // POST /api/auth/login instead.
       res.status(201).json(
         buildSuccessResponse({
           user: result.user,
-          session: { token: result.session.token },
         })
       );
     } catch (error) {
