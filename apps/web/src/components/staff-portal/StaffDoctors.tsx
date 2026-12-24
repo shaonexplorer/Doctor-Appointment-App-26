@@ -240,9 +240,9 @@ export function StaffDoctors() {
           cell: ({ row }) => {
             const doctor = row.original;
             return (
-              <div>
+              <div className="max-w-[200px] truncate">
                 <p className="font-semibold">{doctor.specialty}</p>
-                <p className="text-muted-foreground text-xs">{doctor.clinic}</p>
+                <p className="text-muted-foreground truncate text-xs">{doctor.clinic}</p>
               </div>
             );
           },
@@ -469,7 +469,7 @@ export function StaffDoctors() {
               aria-label="Search doctors"
             />
             <Select value={specialtyFilter} onValueChange={setSpecialtyFilter}>
-              <SelectTrigger className="w-full max-w-xs">
+              <SelectTrigger className="max-h-[32px] w-full max-w-xs sm:w-64">
                 <SelectValue placeholder="All specialties" />
               </SelectTrigger>
               <SelectContent>

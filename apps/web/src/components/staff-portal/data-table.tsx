@@ -12,13 +12,6 @@ import {
 import { cell_getContext } from '@tanstack/table-core/static-functions';
 
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import {
-  DropdownMenu,
-  DropdownMenuCheckboxItem,
-  DropdownMenuContent,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
 import {
   Table,
   TableBody,
@@ -42,8 +35,8 @@ interface DataTableProps<TData extends RowData> {
 export function DataTable<TData extends RowData>({
   columns,
   data,
-  searchPlaceholder = 'Search...',
-  searchKey,
+  searchPlaceholder: _searchPlaceholder = 'Search...',
+  searchKey: _searchKey,
 }: DataTableProps<TData>) {
   const [sorting, setSorting] = React.useState<SortingState>([]);
   const [columnFilters, setColumnFilters] = React.useState<ColumnFiltersState>([]);
@@ -66,59 +59,8 @@ export function DataTable<TData extends RowData>({
     },
   });
 
-  // Handle global search
-  const handleGlobalFilterChange = (value: string) => {
-    setGlobalFilter(value);
-  };
-
   return (
     <div className="space-y-4">
-      {/* Toolbar with search and column visibility */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex w-full gap-2 sm:w-auto">
-          <Input
-            placeholder={searchPlaceholder}
-            value={globalFilter}
-            onChange={(event) => handleGlobalFilterChange(event.target.value)}
-            className="w-full max-w-sm sm:w-64"
-            aria-label={searchPlaceholder}
-          />
-          {searchKey && (
-            <Input
-              placeholder={`Filter ${searchKey}...`}
-              value={(table.getColumn(searchKey)?.getFilterValue() as string) ?? ''}
-              onChange={(event) => table.getColumn(searchKey)?.setFilterValue(event.target.value)}
-              className="w-full max-w-sm sm:w-64"
-              aria-label={`Filter ${searchKey}`}
-            />
-          )}
-        </div>
-
-        {/* Column visibility dropdown */}
-        <DropdownMenu>
-          <DropdownMenuTrigger>
-            <Button variant="outline" size="sm">
-              Columns
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            {table
-              .getAllColumns()
-              .filter((column) => column.getCanHide())
-              .map((column) => (
-                <DropdownMenuCheckboxItem
-                  key={column.id}
-                  className="capitalize"
-                  checked={column.getIsVisible()}
-                  onCheckedChange={(value) => column.toggleVisibility(!!value)}
-                >
-                  {column.id}
-                </DropdownMenuCheckboxItem>
-              ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
-
       {/* Table */}
       <div className="overflow-hidden rounded-md border">
         <Table>
