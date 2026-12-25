@@ -59,6 +59,7 @@ export class PatientService {
       nextAppointment,
       appointmentsByStatus: {
         [AppointmentStatus.SCHEDULED]: appointmentStats.scheduled,
+        [AppointmentStatus.CHECKED_IN]: 0,
         [AppointmentStatus.COMPLETED]: appointmentStats.completed,
         [AppointmentStatus.CANCELLED]: appointmentStats.cancelled,
         [AppointmentStatus.NO_SHOW]: appointmentStats.noShow,
