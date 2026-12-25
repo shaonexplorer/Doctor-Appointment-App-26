@@ -4,94 +4,160 @@ import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Check, Download, Printer, Receipt, Search, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import {
+  usePayments,
+  transformAppointmentsToPaymentFormat,
+  type AdminPaymentData,
+} from '@/hooks/usePayments';
+import type { PaymentStatus } from '@doctor-appointment-app/shared';
 
-const transactions = [
-  {
-    id: 'TXN-2026-00981',
-    patient: 'Sarah Johnson',
-    doctor: 'Dr. Michael Anderson',
-    appointment: 'APT-2026-004821',
-    amount: '$120.00',
-    status: 'PAID' as const,
-    date: 'Sep 21, 2026 · 09:30 AM',
-  },
-  {
-    id: 'TXN-2026-00982',
-    patient: 'Robert Williams',
-    doctor: 'Dr. Emily Carter',
-    appointment: 'APT-2026-004822',
-    amount: '$85.00',
-    status: 'PENDING' as const,
-    date: 'Sep 21, 2026 · 10:00 AM',
-  },
-  {
-    id: 'TXN-2026-00983',
-    patient: 'Jessica Brown',
-    doctor: 'Dr. Michael Anderson',
-    appointment: 'APT-2026-004823',
-    amount: '$120.00',
-    status: 'PAID' as const,
-    date: 'Sep 21, 2026 · 10:30 AM',
-  },
-  {
-    id: 'TXN-2026-00974',
-    patient: 'David Miller',
-    doctor: 'Dr. James Wilson',
-    appointment: 'APT-2026-004810',
-    amount: '$95.00',
-    status: 'REFUNDED' as const,
-    date: 'Sep 20, 2026 · 11:00 AM',
-  },
-  {
-    id: 'TXN-2026-00969',
-    patient: 'Maria Garcia',
-    doctor: 'Dr. Emily Carter',
-    appointment: 'APT-2026-004805',
-    amount: '$85.00',
-    status: 'PENDING' as const,
-    date: 'Sep 20, 2026 · 11:30 AM',
-  },
-];
+function formatMoney(amount: number): string {
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: 'USD',
+    minimumFractionDigits: 2,
+  }).format(amount);
+}
 
-type Transaction = (typeof transactions)[number];
-type TransactionStatus = Transaction['status'];
+type TransactionStatus = PaymentStatus;
+
+interface Transaction {
+  id: string;
+  patient: string;
+  doctor: string;
+  appointment: string;
+  amount: string;
+  status: TransactionStatus;
+  date: string;
+}
+
+function mapToTransaction(payment: AdminPaymentData): Transaction {
+  return {
+    id: payment.id,
+    patient: payment.patientName,
+    doctor: payment.doctorName,
+    appointment: payment.appointmentId,
+    amount: formatMoney(payment.amount),
+    status: payment.paymentStatus,
+    date: `${payment.date} · ${payment.time}`,
+  };
+}
 
 export function StaffBilling() {
   const [query, setQuery] = useState('');
-  const [status, setStatus] = useState('All statuses');
+  const [status, setStatus] = useState<'All statuses' | PaymentStatus>('All statuses');
   const [selected, setSelected] = useState<Transaction | null>(null);
   const [notice, setNotice] = useState('');
-  const [startDate, setStartDate] = useState('2026-09-01');
-  const [endDate, setEndDate] = useState('2026-09-21');
-  const [doctorFilter, setDoctorFilter] = useState('All doctors');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
+  const [doctorFilter, setDoctorFilter] = useState<'All doctors' | string>('All doctors');
 
-  const doctors = ['All doctors', 'Dr. Michael Anderson', 'Dr. Emily Carter', 'Dr. James Wilson'];
+  // Fetch real payment data from the API (appointments with billing info)
+  const {
+    data: paymentsResponse,
+    isLoading,
+    isError,
+    error,
+    refetch,
+  } = usePayments({
+    page: 1,
+    limit: 100,
+    search: query,
+    dateFrom: startDate,
+    dateTo: endDate,
+  });
+
+  const payments = paymentsResponse?.data || [];
+  const transformedPayments = useMemo(
+    () => transformAppointmentsToPaymentFormat(payments),
+    [payments]
+  );
+
+  // Derive unique doctors from the fetched data for the filter dropdown
+  const doctors = useMemo(
+    () => ['All doctors', ...Array.from(new Set(transformedPayments.map((p) => p.doctorName)))],
+    [transformedPayments]
+  );
+
   const statusOptions = ['All statuses', 'PAID', 'PENDING', 'REFUNDED'] as const;
 
-  const filtered = useMemo(
-    () =>
-      transactions.filter(
-        (tx) =>
-          `${tx.id} ${tx.patient} ${tx.doctor}`.toLowerCase().includes(query.toLowerCase()) &&
-          (status === 'All statuses' || tx.status === status) &&
-          (doctorFilter === 'All doctors' || tx.doctor === doctorFilter)
-      ),
-    [query, status, doctorFilter]
+  // Apply client-side filters (payment status and doctor are not backend-filterable via usePayments)
+  const filtered = useMemo(() => {
+    return transformedPayments.filter((tx) => {
+      const matchesQuery = `${tx.id} ${tx.patientName} ${tx.doctorName}`
+        .toLowerCase()
+        .includes(query.toLowerCase());
+      const matchesStatus = status === 'All statuses' || tx.paymentStatus === status;
+      const matchesDoctor = doctorFilter === 'All doctors' || tx.doctorName === doctorFilter;
+      return matchesQuery && matchesStatus && matchesDoctor;
+    });
+  }, [transformedPayments, query, status, doctorFilter]);
+
+  const filteredTransactions = useMemo(
+    () => filtered.map(mapToTransaction),
+    [filtered]
   );
+
+  // Summary metrics computed from real data
+  const summary = useMemo(() => {
+    const total = filtered.reduce((sum, p) => sum + p.amount, 0);
+    const paid = filtered
+      .filter((p) => p.paymentStatus === 'PAID')
+      .reduce((sum, p) => sum + p.amountPaid, 0);
+    const pending = filtered
+      .filter((p) => p.paymentStatus === 'PENDING')
+      .reduce((sum, p) => sum + p.amount, 0);
+    const refunded = filtered
+      .filter((p) => p.paymentStatus === 'REFUNDED')
+      .reduce((sum, p) => sum + p.amountRefunded, 0);
+    return { total, paid, pending, refunded, count: filtered.length };
+  }, [filtered]);
 
   const action = (text: string) => {
     setNotice(text);
     setTimeout(() => setNotice(''), 2500);
   };
 
+  if (isError) {
+    return (
+      <div className="mt-8 flex flex-col gap-5">
+        <div className="text-destructive flex items-center justify-center p-12">
+          <p>Failed to load payments: {error instanceof Error ? error.message : 'Unknown error'}</p>
+          <button
+            onClick={() => refetch()}
+            className="text-primary ml-3 text-sm hover:underline"
+          >
+            Retry
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="mt-8 flex flex-col gap-5">
       {/* Metric Cards */}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Metric label="Today's revenue" value="$2,480" tone="bg-[#e9f8f3] text-[#258c70]" />
-        <Metric label="Pending payments" value="$1,240" tone="bg-[#fff3e7] text-[#d68b42]" />
-        <Metric label="Refunded payments" value="$285" tone="bg-[#fff0ef] text-[#c9776d]" />
-        <Metric label="Total transactions" value="42" tone="bg-[#edf3ff] text-primary" />
+        <Metric
+          label="Today's revenue"
+          value={formatMoney(summary.paid)}
+          tone="bg-[#e9f8f3] text-[#258c70]"
+        />
+        <Metric
+          label="Pending payments"
+          value={formatMoney(summary.pending)}
+          tone="bg-[#fff3e7] text-[#d68b42]"
+        />
+        <Metric
+          label="Refunded payments"
+          value={formatMoney(summary.refunded)}
+          tone="bg-[#fff0ef] text-[#c9776d]"
+        />
+        <Metric
+          label="Total transactions"
+          value={String(summary.count)}
+          tone="bg-[#edf3ff] text-primary"
+        />
       </div>
 
       {/* Transactions Section */}
@@ -101,7 +167,7 @@ export function StaffBilling() {
           <div>
             <h2 className="font-bold">Payment transactions</h2>
             <p className="text-muted-foreground mt-1 text-xs">
-              {filtered.length} transactions match your filters
+              {filteredTransactions.length} transactions match your filters
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -154,7 +220,7 @@ export function StaffBilling() {
           <select
             aria-label="Doctor filter"
             value={doctorFilter}
-            onChange={(e) => setDoctorFilter(e.target.value)}
+            onChange={(e) => setDoctorFilter(e.target.value as 'All doctors' | string)}
             className="border-border bg-background h-10 rounded-xl border px-3 text-xs"
           >
             {doctors.map((d) => (
@@ -166,7 +232,7 @@ export function StaffBilling() {
           <select
             aria-label="Payment status"
             value={status}
-            onChange={(e) => setStatus(e.target.value)}
+            onChange={(e) => setStatus(e.target.value as 'All statuses' | PaymentStatus)}
             className="border-border bg-background h-10 rounded-xl border px-3 text-xs"
           >
             {statusOptions.map((s) => (
@@ -199,7 +265,7 @@ export function StaffBilling() {
               </tr>
             </thead>
             <tbody className="divide-border divide-y">
-              {filtered.map((tx) => (
+              {filteredTransactions.map((tx) => (
                 <Row key={tx.id} tx={tx} onView={() => setSelected(tx)} />
               ))}
             </tbody>
@@ -208,7 +274,7 @@ export function StaffBilling() {
 
         {/* Mobile Card View */}
         <div className="flex flex-col gap-3 p-4 md:hidden">
-          {filtered.map((tx) => (
+          {filteredTransactions.map((tx) => (
             <div key={tx.id} className="border-border rounded-xl border p-4">
               <div className="flex items-start justify-between">
                 <div>
@@ -238,7 +304,7 @@ export function StaffBilling() {
         </div>
 
         {/* Empty State */}
-        {filtered.length === 0 && (
+        {filteredTransactions.length === 0 && !isLoading && (
           <div className="text-muted-foreground p-12 text-center text-sm">
             No transactions match these filters.
           </div>
