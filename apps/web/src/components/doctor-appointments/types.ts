@@ -20,6 +20,8 @@ export interface DoctorAppointment {
   createdAt?: string;
 }
 
+import type { ColumnFiltersState, SortingState } from '@tanstack/react-table';
+
 export type AppointmentTab = 'Today' | 'Upcoming' | 'Completed' | 'Cancelled' | 'No-show';
 
 export interface AppointmentTabsProps {
@@ -31,11 +33,23 @@ export interface AppointmentTabsProps {
 
 export interface AppointmentTableProps {
   appointments: DoctorAppointment[];
+  pageCount: number;
+  total: number;
+  pageIndex: number;
+  pageSize: number;
+  sorting: SortingState;
+  columnFilters: ColumnFiltersState;
+  onPageChange: (pageIndex: number) => void;
+  onPageSizeChange: (pageSize: number) => void;
+  onSortingChange: (sorting: SortingState) => void;
+  onColumnFiltersChange: (columnFilters: ColumnFiltersState) => void;
   onView: (appointment: DoctorAppointment) => void;
   onStartConsultation: (appointment: DoctorAppointment) => void;
   onReschedule: (appointment: DoctorAppointment) => void;
   className?: string;
 }
+
+export type { SortingState, ColumnFiltersState };
 
 export interface AppointmentCardProps {
   appointment: DoctorAppointment;

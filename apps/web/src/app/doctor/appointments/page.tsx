@@ -1,10 +1,11 @@
 'use client';
 
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
 import { UserType } from '@doctor-appointment-app/shared';
 import { CalendarDays, RefreshCw } from 'lucide-react';
 import { useRouter } from 'next/navigation';
+import type { ColumnFiltersState, SortingState } from '@tanstack/react-table';
 import {
   AppointmentTabs,
   AppointmentTable,
@@ -28,6 +29,30 @@ import { useAvailableSlotsForReschedule } from '@/hooks/useSchedule';
 
 type AppointmentTab = 'Today' | 'Upcoming' | 'Completed' | 'Cancelled' | 'No-show';
 
+// Maps the UI tabs/filters to the backend appointment status enum values
+const TAB_STATUS: Record<AppointmentTab, string | string[] | undefined> = {
+  Today: undefined, // combined with dateRange: 'today'
+  Upcoming: ['SCHEDULED', 'CONFIRMED'],
+  Completed: 'COMPLETED',
+  Cancelled: 'CANCELLED',
+  'No-show': 'NO_SHOW',
+};
+
+const STATUS_FILTER_MAP: Record<string, string | string[] | undefined> = {
+  All: undefined,
+  Confirmed: ['SCHEDULED', 'CONFIRMED'],
+  Completed: 'COMPLETED',
+  Cancelled: 'CANCELLED',
+  'No-show': 'NO_SHOW',
+};
+
+// Maps TanStack Table column ids to backend sortBy fields
+const SORT_BY_MAP: Record<string, string> = {
+  date: 'slot.startTime',
+  status: 'status',
+  payment: 'paymentStatus',
+};
+
 export default function DoctorAppointmentsPage() {
   const router = useRouter();
   const [tab, setTab] = useState<AppointmentTab>('Today');
@@ -35,6 +60,11 @@ export default function DoctorAppointmentsPage() {
   const [dialog, setDialog] = useState<'cancel' | 'reschedule' | null>(null);
   const [notice, setNotice] = useState('');
   const [searchValue, setSearchValue] = useState('');
+  // TanStack Table (server-side) state
+  const [pageIndex, setPageIndex] = useState(0);
+  const [pageSize, setPageSize] = useState(10);
+  const [sorting, setSorting] = useState<SortingState>([]);
+  const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
   const [selectedAppointment, setSelectedAppointment] = useState<DoctorAppointmentUI | null>(null);
   const [rescheduleDate, setRescheduleDate] = useState<Date | null>(null);
 
@@ -74,15 +104,71 @@ export default function DoctorAppointmentsPage() {
     limit: 100, // Fetch more to cover all tabs
   });
 
+  // Always start on the first page when the tab or search changes
+  useEffect(() => {
+    setPageIndex(0);
+  }, [tab, searchValue]);
+
+  // Server-side filtered/sorted/paginated appointments for the current tab view
+  const columnStatus = columnFilters.find((f) => f.id === 'status')?.value as string | undefined;
+  const status =
+    columnStatus && columnStatus !== 'All' ? STATUS_FILTER_MAP[columnStatus] : TAB_STATUS[tab];
+  const dateRange =
+    tab === 'Today' && (!columnStatus || columnStatus === 'All') ? 'today' : undefined;
+
+  const sort = sorting[0];
+  const sortBy = sort ? SORT_BY_MAP[sort.id] : undefined;
+  const sortOrder = sort?.desc ? 'desc' : 'asc';
+
+  const { data: tableData, refetch: refetchTable } = useDoctorAppointments({
+    page: pageIndex + 1,
+    limit: pageSize,
+    patientSearch: searchValue || undefined,
+    status,
+    dateRange,
+    sortBy,
+    sortOrder,
+  });
+
+  const appointments = tableData?.data || [];
+  const pageCount = tableData?.meta?.totalPages ?? 0;
+  const total = tableData?.meta?.total ?? 0;
+
+  // Clamp the page index when the total page count shrinks (e.g. fewer results)
+  useEffect(() => {
+    if (pageCount > 0 && pageIndex >= pageCount) {
+      setPageIndex(pageCount - 1);
+    }
+  }, [pageCount, pageIndex]);
+
   // Update search filter
   const handleSearchChange = (value: string) => {
     setSearchValue(value);
     // Note: search triggers refetch via the query key change in useDoctorAppointments
   };
 
+  // TanStack Table change handlers -> update server-side state and refetch
+  const handlePageChange = useCallback((nextPageIndex: number) => {
+    setPageIndex(nextPageIndex);
+  }, []);
+
+  const handlePageSizeChange = useCallback((nextPageSize: number) => {
+    setPageSize(nextPageSize);
+    setPageIndex(0);
+  }, []);
+
+  const handleSortingChange = useCallback((nextSorting: SortingState) => {
+    setSorting(nextSorting);
+  }, []);
+
+  const handleColumnFilterChange = useCallback((nextFilters: ColumnFiltersState) => {
+    setColumnFilters(nextFilters);
+    setPageIndex(0);
+  }, []);
+
   const handleTabChange = (newTab: AppointmentTab) => {
     setTab(newTab);
-    // No need to update filters - we filter client-side
+    // Tab changes the server-side status/dateRange filter; page resets to 0 via effect above
   };
 
   // Mutations
@@ -92,7 +178,8 @@ export default function DoctorAppointmentsPage() {
   // Transform and filter appointments by tab
   const allAppointments = allAppointmentsData?.data || [];
 
-  // Filter appointments by tab based on date and status
+  // Tab badge counts are computed client-side over the full result set
+  // (unchanged behavior); the table below is server-side paginated/filtered.
   const appointmentsByTab = allAppointments.reduce(
     (acc, apt) => {
       const appointmentTab = getAppointmentTabByDate(apt);
@@ -108,14 +195,6 @@ export default function DoctorAppointmentsPage() {
   tabKeys.forEach((key) => {
     if (!appointmentsByTab[key]) appointmentsByTab[key] = [];
   });
-
-  const appointments = appointmentsByTab[tab] || [];
-
-  const filteredAppointments = appointments.filter(
-    (apt) =>
-      apt.patient.toLowerCase().includes(searchValue.toLowerCase()) ||
-      apt.symptoms.toLowerCase().includes(searchValue.toLowerCase())
-  );
 
   const tabCounts = {
     Today: appointmentsByTab.Today.length,
@@ -198,6 +277,7 @@ export default function DoctorAppointmentsPage() {
   const reload = () => {
     setNotice('Refreshing...');
     void refetch();
+    void refetchTable();
     setTimeout(() => setNotice('Data refreshed.'), 650);
   };
 
@@ -226,8 +306,7 @@ export default function DoctorAppointmentsPage() {
             <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
               <SearchFilter value={searchValue} onChange={handleSearchChange} />
               <p className="text-muted-foreground text-xs">
-                <span className="text-primary font-bold">{filteredAppointments.length}</span>{' '}
-                appointments
+                <span className="text-primary font-bold">{total}</span> appointments
               </p>
             </div>
           </section>
@@ -243,9 +322,19 @@ export default function DoctorAppointmentsPage() {
                 Retry
               </button>
             </div>
-          ) : filteredAppointments.length > 0 ? (
+          ) : appointments.length > 0 ? (
             <AppointmentTable
-              appointments={filteredAppointments}
+              appointments={appointments}
+              pageCount={pageCount}
+              total={total}
+              pageIndex={pageIndex}
+              pageSize={pageSize}
+              sorting={sorting}
+              columnFilters={columnFilters}
+              onPageChange={handlePageChange}
+              onPageSizeChange={handlePageSizeChange}
+              onSortingChange={handleSortingChange}
+              onColumnFiltersChange={handleColumnFilterChange}
               onView={handleView}
               onStartConsultation={handleStartConsultation}
               onReschedule={handleReschedule}
