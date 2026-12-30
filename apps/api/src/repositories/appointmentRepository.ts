@@ -205,6 +205,13 @@ export class AppointmentRepository {
               lastName: true,
               phone: true,
               userType: true,
+              doctorProfile: {
+                select: {
+                  specialty: true,
+                  designation: true,
+                  fee: true,
+                },
+              },
             },
           },
           slot: {
@@ -230,7 +237,24 @@ export class AppointmentRepository {
     ]);
 
     return {
-      data: appointments,
+      data: appointments.map((appt) => {
+        const doctorProfile = appt.doctor?.doctorProfile;
+        return {
+          ...appt,
+          // Expose the doctor's profile (and fee) at the top level so the payments/
+          // billing UI can render the bill amount. Mirrors the pattern used by
+          // getUpcomingWithDetails / getCompletedWithPrescriptions / findManyForTimeline.
+          // Prisma returns `fee` as a Decimal; coerce to a plain number so the
+          // frontend can format it as currency.
+          doctorProfile: doctorProfile
+            ? {
+                specialty: doctorProfile.specialty,
+                designation: doctorProfile.designation,
+                fee: Number(doctorProfile.fee),
+              }
+            : null,
+        };
+      }),
       meta: {
         page,
         limit,

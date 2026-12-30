@@ -1,0 +1,1 @@
+- [Billing amount shows 0 — root cause](billing-amount-zero-root-cause.md) — No Transaction/Payment table; billing derived from Appointment + DoctorProfile.fee, but findMany omits doctorProfile so fee is always 0.
