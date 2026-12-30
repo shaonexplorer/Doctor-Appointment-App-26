@@ -248,6 +248,47 @@ export {
 } from './prescriptions/controllers/prescriptionController';
 export { createPrescriptionRoutes } from './prescriptions/routes/prescriptionRoutes';
 
+// Payments module exports
+export type {
+  Payment,
+  Refund,
+  PaymentCreateInput,
+  PaymentUpdateInput,
+  PaymentFilters,
+  RefundCreateInput,
+  RefundUpdateInput,
+  RefundFilters,
+  BillingInfoResponse,
+} from './payments/types';
+
+export {
+  PaymentCreateSchema,
+  PaymentUpdateSchema,
+  PaymentFiltersSchema,
+  RefundCreateSchema,
+  RefundUpdateSchema,
+  RefundFiltersSchema,
+  createValidationMiddleware as createPaymentValidationMiddleware,
+  createQueryValidationMiddleware as createPaymentQueryValidationMiddleware,
+  validateCreatePayment,
+  validateUpdatePayment,
+  validatePaymentFilters,
+  validateCreateRefund,
+  validateUpdateRefund,
+  validateRefundFilters,
+  validatePaymentStatusUpdate,
+  validateRefundStatusUpdate,
+} from './payments/validators';
+
+export type { PaymentStatusUpdateInput, RefundStatusUpdateInput } from './payments/validators';
+
+export { PaymentService, createPaymentService } from './payments/services/paymentService';
+export {
+  PaymentController,
+  createPaymentController,
+} from './payments/controllers/paymentController';
+export { createPaymentRoutes } from './payments/routes/paymentRoutes';
+
 // Module factory for creating all modules with dependency injection
 import type { Repositories } from '../repositories';
 import type { PrismaClient } from '@prisma/client';
@@ -259,6 +300,7 @@ import { createAppointmentsModule } from './appointments';
 import { createPrescriptionsModule } from './prescriptions';
 import { createPatientsModule } from './patients';
 import { createClinicsModule } from './clinics';
+import { createPaymentsModule } from './payments';
 
 export interface AllModules {
   auth: ReturnType<typeof createAuthModule>;
@@ -269,15 +311,29 @@ export interface AllModules {
   prescriptions: ReturnType<typeof createPrescriptionsModule>;
   patients: ReturnType<typeof createPatientsModule>;
   clinics: ReturnType<typeof createClinicsModule>;
+  payments: ReturnType<typeof createPaymentsModule>;
 }
 
 export function createAllModules(repositories: Repositories, prisma: PrismaClient): AllModules {
+  // Create payments module first (needed by appointments for payment creation on booking)
+  const paymentsModule = createPaymentsModule(
+    repositories.payment,
+    repositories.refund,
+    repositories.appointment,
+    prisma
+  );
+
   return {
     auth: createAuthModule(repositories.user),
     users: createUsersModule(repositories.user, prisma),
     doctors: createDoctorsModule(repositories.doctor),
     schedules: createSchedulesModule(repositories.schedule, prisma),
-    appointments: createAppointmentsModule(repositories.appointment, repositories.schedule, prisma),
+    appointments: createAppointmentsModule(
+      repositories.appointment,
+      repositories.schedule,
+      prisma,
+      paymentsModule.service
+    ),
     prescriptions: createPrescriptionsModule(
       repositories.prescription,
       repositories.appointment,
@@ -285,5 +341,6 @@ export function createAllModules(repositories: Repositories, prisma: PrismaClien
     ),
     patients: createPatientsModule(repositories.appointment, repositories.prescription, prisma),
     clinics: createClinicsModule(repositories.clinic, prisma),
+    payments: paymentsModule,
   };
 }

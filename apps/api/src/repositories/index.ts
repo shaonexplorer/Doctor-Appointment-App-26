@@ -9,7 +9,10 @@ export { ScheduleRepository } from './scheduleRepository';
 export { AppointmentRepository } from './appointmentRepository';
 export { PrescriptionRepository } from './prescriptionRepository';
 export { ClinicRepository } from './clinicRepository';
+export { PaymentRepository } from './paymentRepository';
+export { RefundRepository } from './paymentRepository';
 export type { DoctorWithUser } from './doctorRepository';
+export type { PaymentWithRelations, RefundWithRelations } from './paymentRepository';
 
 // Repository factory for dependency injection
 import type { PrismaClient } from '@prisma/client';
@@ -19,6 +22,8 @@ import { ScheduleRepository } from './scheduleRepository';
 import { AppointmentRepository } from './appointmentRepository';
 import { PrescriptionRepository } from './prescriptionRepository';
 import { ClinicRepository } from './clinicRepository';
+import { PaymentRepository } from './paymentRepository';
+import { RefundRepository } from './paymentRepository';
 
 export interface Repositories {
   user: UserRepository;
@@ -27,6 +32,8 @@ export interface Repositories {
   appointment: AppointmentRepository;
   prescription: PrescriptionRepository;
   clinic: ClinicRepository;
+  payment: PaymentRepository;
+  refund: RefundRepository;
 }
 
 export function createRepositories(prisma: PrismaClient): Repositories {
@@ -37,5 +44,7 @@ export function createRepositories(prisma: PrismaClient): Repositories {
     appointment: new AppointmentRepository(prisma),
     prescription: new PrescriptionRepository(prisma),
     clinic: new ClinicRepository(prisma),
+    payment: new PaymentRepository(prisma),
+    refund: new RefundRepository(prisma),
   };
 }

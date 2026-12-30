@@ -26,6 +26,8 @@ model User {
   patientProfile      PatientProfile?
   doctorPrescriptions Prescription[]  @relation("DoctorPrescriptions")
   prescriptions       Prescription[]  @relation("PatientPrescriptions")
+  patientPayments     Payment[]       @relation("PatientPayments")
+  doctorPayments      Payment[]       @relation("DoctorPayments")
   accounts            Account[]
   sessions            Session[]
 
@@ -116,6 +118,8 @@ model Appointment {
   patient          User              @relation("PatientAppointments", fields: [patientId], references: [id])
   slot             Schedule          @relation(fields: [slotId], references: [id])
   prescriptions    Prescription[]
+  payment          Payment?
+  refunds          Refund[]
 
   @@index([patientId, status])
   @@index([doctorId, status])
@@ -141,6 +145,60 @@ model Prescription {
   @@index([appointmentId])
   @@index([doctorId])
   @@index([patientId])
+}
+
+model Payment {
+  id                    String          @id @default(cuid())
+  appointmentId         String          @unique
+  patientId             String
+  doctorId              String
+  amount                Decimal         @db.Decimal(10, 2)
+  amountPaid            Decimal         @db.Decimal(10, 2) @default(0)
+  currency              String          @default("USD")
+  paymentMethod         PaymentMethod   @default(OTHER)
+  paymentMethodDetails  Json?
+  status                PaymentStatus   @default(PENDING)
+  paidAt                DateTime?
+  externalTransactionId String?
+  gatewayResponse       Json?
+  notes                 String?
+  createdAt             DateTime        @default(now())
+  updatedAt             DateTime        @updatedAt
+  appointment           Appointment     @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  patient               User            @relation("PatientPayments", fields: [patientId], references: [id])
+  doctor                User            @relation("DoctorPayments", fields: [doctorId], references: [id])
+  refunds               Refund[]
+
+  @@index([patientId])
+  @@index([doctorId])
+  @@index([status])
+  @@index([createdAt])
+  @@map("payment")
+}
+
+model Refund {
+  id                  String        @id @default(cuid())
+  paymentId           String
+  appointmentId       String
+  amount              Decimal       @db.Decimal(10, 2)
+  reason              RefundReason
+  reasonNotes         String?
+  status              RefundStatus  @default(PENDING)
+  processedBy         String
+  processedAt         DateTime?
+  externalRefundId    String?
+  gatewayResponse     Json?
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
+  payment             Payment       @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  appointment         Appointment   @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+
+  @@index([paymentId])
+  @@index([appointmentId])
+  @@index([status])
+  @@index([processedBy])
+  @@index([createdAt])
+  @@map("refund")
 }
 
 model Session {
@@ -233,7 +291,33 @@ enum AppointmentStatus {
 enum PaymentStatus {
   PENDING
   PAID
+  PARTIAL
+  FAILED
   REFUNDED
+}
+
+enum PaymentMethod {
+  CASH
+  CARD
+  INSURANCE
+  ONLINE
+  WALLET
+  OTHER
+}
+
+enum RefundReason {
+  CANCELLATION_BY_PATIENT
+  CANCELLATION_BY_DOCTOR
+  INSURANCE
+  PATIENT_REQUEST
+  OTHER
+}
+
+enum RefundStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
 }
 
 enum Gender {

@@ -8,6 +8,9 @@ import type {
   SlotStatus,
   AppointmentStatus,
   PaymentStatus,
+  PaymentMethod,
+  RefundReason,
+  RefundStatus,
   Gender,
   ConsultationType,
 } from '../constants';
@@ -81,7 +84,46 @@ export interface Appointment extends BaseEntity {
   notes: string | null;
   paymentStatus: PaymentStatus;
   prescriptions: Prescription[];
+  payment: Payment | null;
+  refunds: Refund[];
   consultationType: ConsultationType;
+}
+
+// Payment
+export interface Payment extends BaseEntity {
+  appointmentId: string;
+  appointment: Appointment;
+  patientId: string;
+  patient: User;
+  doctorId: string;
+  doctor: User;
+  amount: number; // Decimal as number
+  amountPaid: number;
+  currency: string;
+  paymentMethod: PaymentMethod;
+  paymentMethodDetails: Record<string, unknown> | null;
+  status: PaymentStatus;
+  paidAt: Date | null;
+  externalTransactionId: string | null;
+  gatewayResponse: Record<string, unknown> | null;
+  notes: string | null;
+  refunds: Refund[];
+}
+
+// Refund
+export interface Refund extends BaseEntity {
+  paymentId: string;
+  payment: Payment;
+  appointmentId: string;
+  appointment: Appointment;
+  amount: number; // Decimal as number
+  reason: RefundReason;
+  reasonNotes: string | null;
+  status: RefundStatus;
+  processedBy: string;
+  processedAt: Date | null;
+  externalRefundId: string | null;
+  gatewayResponse: Record<string, unknown> | null;
 }
 
 // Prescription

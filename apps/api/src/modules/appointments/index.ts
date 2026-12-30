@@ -29,14 +29,16 @@ export interface AppointmentsModule {
 export function createAppointmentsModule(
   appointmentRepository: AppointmentRepository,
   scheduleRepository: ScheduleRepository,
-  prisma: PrismaClient
+  prisma: PrismaClient,
+  paymentService?: PaymentService
 ): AppointmentsModule {
   const notificationService = createNotificationService();
   const service = new AppointmentService(
     appointmentRepository,
     scheduleRepository,
     prisma,
-    notificationService
+    notificationService,
+    paymentService
   );
   const controller = new AppointmentController(service);
   const routes = createAppointmentRoutes(controller);
@@ -47,3 +49,6 @@ export function createAppointmentsModule(
     routes,
   };
 }
+
+// Import PaymentService type for the factory parameter
+import type { PaymentService } from '../payments/services/paymentService';

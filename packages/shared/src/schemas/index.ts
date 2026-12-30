@@ -10,6 +10,9 @@ import {
   SlotStatus,
   AppointmentStatus,
   PaymentStatus,
+  PaymentMethod,
+  RefundReason,
+  RefundStatus,
   Gender,
   ConsultationType,
   VALIDATION,
@@ -484,6 +487,103 @@ export const PrescriptionUpdateSchema = z.object({
   pdfUrl: z.string().url({ message: 'Invalid PDF URL' }).optional().nullable(),
 });
 
+// Payment schemas
+export const PaymentCreateSchema = z.object({
+  appointmentId: z.string().cuid({ message: 'Invalid appointment ID' }),
+  patientId: z.string().cuid({ message: 'Invalid patient ID' }),
+  doctorId: z.string().cuid({ message: 'Invalid doctor ID' }),
+  amount: z.number().positive({ message: 'Amount must be positive' }),
+  currency: z.string().default('USD'),
+  paymentMethod: z.nativeEnum(PaymentMethod).default(PaymentMethod.OTHER),
+  paymentMethodDetails: z.record(z.unknown()).optional().nullable(),
+  notes: z.string().max(VALIDATION.NOTES_MAX_LENGTH).optional().nullable(),
+});
+
+export const PaymentUpdateSchema = z.object({
+  status: z.nativeEnum(PaymentStatus).optional(),
+  amountPaid: z.number().nonnegative().optional(),
+  paymentMethod: z.nativeEnum(PaymentMethod).optional(),
+  paymentMethodDetails: z.record(z.unknown()).optional().nullable(),
+  paidAt: z.string().datetime({ offset: true }).optional().nullable(),
+  externalTransactionId: z.string().optional().nullable(),
+  gatewayResponse: z.record(z.unknown()).optional().nullable(),
+  notes: z.string().max(VALIDATION.NOTES_MAX_LENGTH).optional().nullable(),
+});
+
+export const PaymentFiltersSchema = z.object({
+  status: z.nativeEnum(PaymentStatus).optional(),
+  paymentMethod: z.nativeEnum(PaymentMethod).optional(),
+  patientId: z.string().cuid().optional(),
+  doctorId: z.string().cuid().optional(),
+  dateFrom: z.string().datetime({ offset: true }).optional(),
+  dateTo: z.string().datetime({ offset: true }).optional(),
+  minAmount: z.coerce.number().positive().optional(),
+  maxAmount: z.coerce.number().positive().optional(),
+  page: z.coerce.number().int().positive().default(1),
+  limit: z.coerce.number().int().positive().max(1000).default(20),
+  sortBy: z.string().optional(),
+  sortOrder: z.enum(['asc', 'desc']).optional(),
+});
+
+// Refund schemas
+export const RefundCreateSchema = z.object({
+  paymentId: z.string().cuid({ message: 'Invalid payment ID' }),
+  appointmentId: z.string().cuid({ message: 'Invalid appointment ID' }),
+  amount: z.number().positive({ message: 'Refund amount must be positive' }),
+  reason: z.nativeEnum(RefundReason),
+  reasonNotes: z.string().max(VALIDATION.NOTES_MAX_LENGTH).optional().nullable(),
+  processedBy: z.string().min(1, { message: 'Processed by is required' }),
+});
+
+export const RefundUpdateSchema = z.object({
+  status: z.nativeEnum(RefundStatus).optional(),
+  processedAt: z.string().datetime({ offset: true }).optional().nullable(),
+  externalRefundId: z.string().optional().nullable(),
+  gatewayResponse: z.record(z.unknown()).optional().nullable(),
+});
+
+export const RefundFiltersSchema = z.object({
+  status: z.nativeEnum(RefundStatus).optional(),
+  reason: z.nativeEnum(RefundReason).optional(),
+  paymentId: z.string().cuid().optional(),
+  appointmentId: z.string().cuid().optional(),
+  processedBy: z.string().optional(),
+  dateFrom: z.string().datetime({ offset: true }).optional(),
+  dateTo: z.string().datetime({ offset: true }).optional(),
+  page: z.coerce.number().int().positive().default(1),
+  limit: z.coerce.number().int().positive().max(1000).default(20),
+  sortBy: z.string().optional(),
+  sortOrder: z.enum(['asc', 'desc']).optional(),
+});
+
+// Billing info schema (for appointment billing details)
+export const BillingInfoSchema = z.object({
+  appointmentId: z.string().cuid(),
+  patientId: z.string().cuid(),
+  patientName: z.string(),
+  patientEmail: z.string().email(),
+  doctorId: z.string().cuid(),
+  doctorName: z.string(),
+  specialty: z.string(),
+  consultationType: z.nativeEnum(ConsultationType),
+  appointmentDate: z.string().datetime({ offset: true }),
+  amount: z.number(),
+  amountPaid: z.number(),
+  amountRefunded: z.number(),
+  paymentStatus: z.nativeEnum(PaymentStatus),
+  paymentMethod: z.nativeEnum(PaymentMethod).nullable(),
+  paymentMethodDetails: z.record(z.unknown()).nullable(),
+  refunds: z.array(
+    z.object({
+      id: z.string().cuid(),
+      amount: z.number(),
+      reason: z.nativeEnum(RefundReason),
+      status: z.nativeEnum(RefundStatus),
+      processedAt: z.string().datetime({ offset: true }).nullable(),
+    })
+  ),
+});
+
 // API Response schemas
 export const ApiErrorSchema = z.object({
   code: z.string(),
@@ -569,6 +669,19 @@ export type AppointmentFilters = z.infer<typeof AppointmentFiltersSchema>;
 export type MedicationInput = z.infer<typeof MedicationSchema>;
 export type PrescriptionCreateInput = z.infer<typeof PrescriptionCreateSchema>;
 export type PrescriptionUpdateInput = z.infer<typeof PrescriptionUpdateSchema>;
+
+// Payment types
+export type PaymentCreateInput = z.infer<typeof PaymentCreateSchema>;
+export type PaymentUpdateInput = z.infer<typeof PaymentUpdateSchema>;
+export type PaymentFilters = z.infer<typeof PaymentFiltersSchema>;
+
+// Refund types
+export type RefundCreateInput = z.infer<typeof RefundCreateSchema>;
+export type RefundUpdateInput = z.infer<typeof RefundUpdateSchema>;
+export type RefundFilters = z.infer<typeof RefundFiltersSchema>;
+
+// Billing info type
+export type BillingInfo = z.infer<typeof BillingInfoSchema>;
 
 export type ChangePasswordInput = z.infer<typeof ChangePasswordSchema>;
 export type PaginationParams = z.infer<typeof PaginationParamsSchema>;

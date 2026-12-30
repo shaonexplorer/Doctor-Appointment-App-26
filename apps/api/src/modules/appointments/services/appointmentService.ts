@@ -8,12 +8,15 @@ import type { PrismaClient, Schedule } from '@prisma/client';
 import {
   AppointmentStatus,
   PaymentStatus,
+  PaymentMethod,
   ConsultationType,
   SlotStatus,
   UserType,
+  RefundReason,
 } from '@prisma/client';
 import { AppError } from '../../../shared/middleware/errorHandler';
 import { NotificationService } from '../../../lib/notificationService';
+import type { PaymentService } from '../../../modules/payments/services/paymentService';
 import type {
   AppointmentCreateInput,
   AppointmentUpdateInput,
@@ -31,8 +34,16 @@ export class AppointmentService {
     private appointmentRepository: AppointmentRepository,
     private scheduleRepository: ScheduleRepository,
     private prisma: PrismaClient,
-    private notificationService: NotificationService = new NotificationService()
+    private notificationService: NotificationService = new NotificationService(),
+    private paymentService?: PaymentService
   ) {}
+
+  /**
+   * Set payment service (for lazy initialization to avoid circular dependency)
+   */
+  setPaymentService(paymentService: PaymentService): void {
+    this.paymentService = paymentService;
+  }
 
   /**
    * Book an appointment
@@ -123,6 +134,22 @@ export class AppointmentService {
 
       return newAppointment;
     });
+
+    // Create payment record for the appointment
+    if (this.paymentService) {
+      try {
+        await this.paymentService.createPaymentFromAppointment(
+          appointment.id,
+          patientId,
+          PaymentMethod.OTHER, // Default, can be updated when payment is processed
+          null, // paymentMethodDetails
+          null // notes
+        );
+      } catch (error) {
+        // Log error but don't fail the booking - payment can be created later
+        console.error('Failed to create payment record:', error);
+      }
+    }
 
     // Send booking confirmation notification
     const doctorName = `Dr. ${doctor.firstName} ${doctor.lastName}`;
@@ -1176,7 +1203,7 @@ export class AppointmentService {
     appointmentId: string,
     userId: string,
     userType: UserType,
-    _data: { reason: string; triggerRefund: boolean }
+    data: { reason: string; triggerRefund: boolean }
   ): Promise<Appointment> {
     const appointment = await this.appointmentRepository.findById(appointmentId);
     if (!appointment) {
@@ -1216,8 +1243,39 @@ export class AppointmentService {
       appointment.consultationType
     );
 
-    // TODO: If triggerRefund is true, integrate with payment provider (Stripe) to process refund
-    // This would be implemented when payment integration is added
+    // Handle refund if payment was made and triggerRefund is true
+    if (
+      data.triggerRefund &&
+      this.paymentService &&
+      appointment.paymentStatus === PaymentStatus.PAID
+    ) {
+      try {
+        // Get the payment for this appointment
+        const payment = await this.paymentService.getPaymentByAppointmentId(
+          appointmentId,
+          userId,
+          userType
+        );
+        if (payment && payment.amountPaid > 0) {
+          await this.paymentService.createRefund(
+            {
+              paymentId: payment.id,
+              appointmentId,
+              amount: Number(payment.amountPaid),
+              reason: data.reason
+                ? RefundReason.CANCELLATION_BY_DOCTOR
+                : RefundReason.CANCELLATION_BY_PATIENT,
+              reasonNotes: data.reason,
+            },
+            userId,
+            userType
+          );
+        }
+      } catch (error) {
+        // Log error but don't fail the cancellation
+        console.error('Failed to initiate refund:', error);
+      }
+    }
 
     return cancelledAppointment;
   }

@@ -73,13 +73,83 @@ export const APPOINTMENT_STATUS_COLORS: Record<AppointmentStatus, string> = {
 export enum PaymentStatus {
   PENDING = 'PENDING',
   PAID = 'PAID',
+  PARTIAL = 'PARTIAL',
+  FAILED = 'FAILED',
   REFUNDED = 'REFUNDED',
 }
 
 export const PAYMENT_STATUS_LABELS: Record<PaymentStatus, string> = {
   [PaymentStatus.PENDING]: 'Pending',
   [PaymentStatus.PAID]: 'Paid',
+  [PaymentStatus.PARTIAL]: 'Partial',
+  [PaymentStatus.FAILED]: 'Failed',
   [PaymentStatus.REFUNDED]: 'Refunded',
+};
+
+export const PAYMENT_STATUS_COLORS: Record<PaymentStatus, string> = {
+  [PaymentStatus.PENDING]: 'bg-amber-100 text-amber-800',
+  [PaymentStatus.PAID]: 'bg-emerald-100 text-emerald-800',
+  [PaymentStatus.PARTIAL]: 'bg-blue-100 text-blue-800',
+  [PaymentStatus.FAILED]: 'bg-red-100 text-red-800',
+  [PaymentStatus.REFUNDED]: 'bg-cobalt-100 text-cobalt-800',
+};
+
+// Payment method
+export enum PaymentMethod {
+  CASH = 'CASH',
+  CARD = 'CARD',
+  INSURANCE = 'INSURANCE',
+  ONLINE = 'ONLINE',
+  WALLET = 'WALLET',
+  OTHER = 'OTHER',
+}
+
+export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
+  [PaymentMethod.CASH]: 'Cash',
+  [PaymentMethod.CARD]: 'Card',
+  [PaymentMethod.INSURANCE]: 'Insurance',
+  [PaymentMethod.ONLINE]: 'Online',
+  [PaymentMethod.WALLET]: 'Wallet',
+  [PaymentMethod.OTHER]: 'Other',
+};
+
+// Refund reason
+export enum RefundReason {
+  CANCELLATION_BY_PATIENT = 'CANCELLATION_BY_PATIENT',
+  CANCELLATION_BY_DOCTOR = 'CANCELLATION_BY_DOCTOR',
+  INSURANCE = 'INSURANCE',
+  PATIENT_REQUEST = 'PATIENT_REQUEST',
+  OTHER = 'OTHER',
+}
+
+export const REFUND_REASON_LABELS: Record<RefundReason, string> = {
+  [RefundReason.CANCELLATION_BY_PATIENT]: 'Cancellation by Patient',
+  [RefundReason.CANCELLATION_BY_DOCTOR]: 'Cancellation by Doctor',
+  [RefundReason.INSURANCE]: 'Insurance',
+  [RefundReason.PATIENT_REQUEST]: 'Patient Request',
+  [RefundReason.OTHER]: 'Other',
+};
+
+// Refund status
+export enum RefundStatus {
+  PENDING = 'PENDING',
+  PROCESSING = 'PROCESSING',
+  COMPLETED = 'COMPLETED',
+  FAILED = 'FAILED',
+}
+
+export const REFUND_STATUS_LABELS: Record<RefundStatus, string> = {
+  [RefundStatus.PENDING]: 'Pending',
+  [RefundStatus.PROCESSING]: 'Processing',
+  [RefundStatus.COMPLETED]: 'Completed',
+  [RefundStatus.FAILED]: 'Failed',
+};
+
+export const REFUND_STATUS_COLORS: Record<RefundStatus, string> = {
+  [RefundStatus.PENDING]: 'bg-amber-100 text-amber-800',
+  [RefundStatus.PROCESSING]: 'bg-blue-100 text-blue-800',
+  [RefundStatus.COMPLETED]: 'bg-emerald-100 text-emerald-800',
+  [RefundStatus.FAILED]: 'bg-red-100 text-red-800',
 };
 
 // Gender
