@@ -1,15 +1,56 @@
 'use client';
 
-import { useMemo, useState } from 'react';
-import { Button } from '@/components/ui/button';
-import { Check, Download, Printer, Receipt, Search, X } from 'lucide-react';
-import { cn } from '@/lib/utils';
+import { useMemo, useState, type ReactNode } from 'react';
+import { ArrowLeft, CreditCard, RefreshCw, Search, X } from 'lucide-react';
+import type { PaymentStatus } from '@doctor-appointment-app/shared';
 import {
   usePayments,
+  useUpdatePaymentStatus,
+  useInitiateRefund,
+  type RefundInput,
   transformAppointmentsToPaymentFormat,
+  getPaymentStatusBadgeTone,
+  getPaymentStatusLabel,
   type AdminPaymentData,
 } from '@/hooks/usePayments';
-import type { PaymentStatus } from '@doctor-appointment-app/shared';
+import { DataTable } from '@/components/admin-users/data-table';
+import { createPaymentColumns } from '@/components/admin-payments/columns';
+import type { ColumnFiltersState, SortingState, PaginationState } from '@tanstack/react-table';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
+import { Separator } from '@/components/ui/separator';
+import { Toaster } from '@/components/ui/toast';
+import { Badge } from '@/components/ui/badge';
+
+const paymentStatuses = ['All statuses', 'PENDING', 'PAID', 'REFUNDED'] as const;
+const consultationTypes = ['All types', 'IN_PERSON', 'VIDEO', 'PHONE'] as const;
+
+function BadgeComponent({ children, tone = 'blue' }: { children: ReactNode; tone?: string }) {
+  return (
+    <span
+      className={`inline-flex rounded-full px-2.5 py-1 text-[10px] font-black tracking-wide ${
+        tone === 'emerald'
+          ? 'bg-emerald/50 text-emerald-700'
+          : tone === 'rose'
+            ? 'bg-rose/50 text-rose-700'
+            : tone === 'amber'
+              ? 'bg-amber/50 text-amber-700'
+              : 'bg-primary/30 text-primary'
+      }`}
+    >
+      {children}
+    </span>
+  );
+}
 
 function formatMoney(amount: number): string {
   return new Intl.NumberFormat('en-US', {
@@ -19,40 +60,39 @@ function formatMoney(amount: number): string {
   }).format(amount);
 }
 
-type TransactionStatus = PaymentStatus;
-
-interface Transaction {
-  id: string;
-  patient: string;
-  doctor: string;
-  appointment: string;
-  amount: string;
-  status: TransactionStatus;
-  date: string;
-}
-
-function mapToTransaction(payment: AdminPaymentData): Transaction {
-  return {
-    id: payment.id,
-    patient: payment.patientName,
-    doctor: payment.doctorName,
-    appointment: payment.appointmentId,
-    amount: formatMoney(payment.amount),
-    status: payment.paymentStatus,
-    date: `${payment.date} · ${payment.time}`,
+function statusLabel(status: string): string {
+  const labels: Record<string, string> = {
+    SCHEDULED: 'Scheduled',
+    COMPLETED: 'Completed',
+    CANCELLED: 'Cancelled',
+    NO_SHOW: 'No-show',
   };
+  return labels[status] || status;
 }
 
 export function StaffBilling() {
-  const [query, setQuery] = useState('');
-  const [status, setStatus] = useState<'All statuses' | PaymentStatus>('All statuses');
-  const [selected, setSelected] = useState<Transaction | null>(null);
-  const [notice, setNotice] = useState('');
-  const [startDate, setStartDate] = useState('');
-  const [endDate, setEndDate] = useState('');
-  const [doctorFilter, setDoctorFilter] = useState<'All doctors' | string>('All doctors');
+  const [paymentStatus, setPaymentStatus] = useState<(typeof paymentStatuses)[number]>(
+    paymentStatuses[0]
+  );
+  const [consultationType, setConsultationType] = useState<(typeof consultationTypes)[number]>(
+    consultationTypes[0]
+  );
+  const [drawer, setDrawer] = useState<AdminPaymentData | null>(null);
+  const [drawerMode, setDrawerMode] = useState<'details' | 'update' | 'refund'>('details');
+  const [globalFilter, setGlobalFilter] = useState('');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [sorting, setSorting] = useState<SortingState>([]);
+  const [pagination, setPagination] = useState<PaginationState>({ pageIndex: 0, pageSize: 20 });
+  const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
 
-  // Fetch real payment data from the API (appointments with billing info)
+  // Refund form state
+  const [refundAmount, setRefundAmount] = useState('');
+  const [refundReason, setRefundReason] =
+    useState<RefundInput['reason']>('CANCELLATION_BY_PATIENT');
+  const [refundNotes, setRefundNotes] = useState('');
+
+  // Fetch payments from API (Staff sees all system-wide appointments)
   const {
     data: paymentsResponse,
     isLoading,
@@ -60,432 +100,549 @@ export function StaffBilling() {
     error,
     refetch,
   } = usePayments({
-    page: 1,
-    limit: 100,
-    search: query,
-    dateFrom: startDate,
-    dateTo: endDate,
+    page: pagination.pageIndex + 1,
+    limit: pagination.pageSize,
+    search: globalFilter,
+    dateFrom,
+    dateTo,
+    sortBy: sorting[0]?.id,
+    sortOrder: sorting[0]?.desc ? 'desc' : 'asc',
+    // Column filters are passed as individual query params
+    ...Object.fromEntries(columnFilters.map((f) => [f.id, f.value])),
   });
 
   const payments = paymentsResponse?.data || [];
+  const totalPayments = paymentsResponse?.meta.total || 0;
+
+  // Transform API data to admin payment format
   const transformedPayments = useMemo(
     () => transformAppointmentsToPaymentFormat(payments),
     [payments]
   );
 
-  // Derive unique doctors from the fetched data for the filter dropdown
-  const doctors = useMemo(
-    () => ['All doctors', ...Array.from(new Set(transformedPayments.map((p) => p.doctorName)))],
-    [transformedPayments]
-  );
-
-  const statusOptions = ['All statuses', 'PAID', 'PENDING', 'REFUNDED'] as const;
-
-  // Apply client-side filters (payment status and doctor are not backend-filterable via usePayments)
-  const filtered = useMemo(() => {
-    return transformedPayments.filter((tx) => {
-      const matchesQuery = `${tx.id} ${tx.patientName} ${tx.doctorName}`
-        .toLowerCase()
-        .includes(query.toLowerCase());
-      const matchesStatus = status === 'All statuses' || tx.paymentStatus === status;
-      const matchesDoctor = doctorFilter === 'All doctors' || tx.doctorName === doctorFilter;
-      return matchesQuery && matchesStatus && matchesDoctor;
+  // Apply filters client-side (payment status and consultation type are not backend-filterable via usePayments)
+  const filteredPayments = useMemo(() => {
+    return transformedPayments.filter((payment) => {
+      if (paymentStatus !== 'All statuses' && payment.paymentStatus !== paymentStatus) {
+        return false;
+      }
+      if (consultationType !== 'All types' && payment.consultationType !== consultationType) {
+        return false;
+      }
+      return true;
     });
-  }, [transformedPayments, query, status, doctorFilter]);
+  }, [transformedPayments, paymentStatus, consultationType]);
 
-  const filteredTransactions = useMemo(
-    () => filtered.map(mapToTransaction),
-    [filtered]
-  );
-
-  // Summary metrics computed from real data
+  // Summary totals for the current filter set (spec 5.3 billing overview)
   const summary = useMemo(() => {
-    const total = filtered.reduce((sum, p) => sum + p.amount, 0);
-    const paid = filtered
+    const total = filteredPayments.reduce((sum, p) => sum + p.amount, 0);
+    const paid = filteredPayments
       .filter((p) => p.paymentStatus === 'PAID')
       .reduce((sum, p) => sum + p.amountPaid, 0);
-    const pending = filtered
+    const pending = filteredPayments
       .filter((p) => p.paymentStatus === 'PENDING')
       .reduce((sum, p) => sum + p.amount, 0);
-    const refunded = filtered
+    const refunded = filteredPayments
       .filter((p) => p.paymentStatus === 'REFUNDED')
       .reduce((sum, p) => sum + p.amountRefunded, 0);
-    return { total, paid, pending, refunded, count: filtered.length };
-  }, [filtered]);
+    return { total, paid, pending, refunded };
+  }, [filteredPayments]);
 
-  const action = (text: string) => {
-    setNotice(text);
-    setTimeout(() => setNotice(''), 2500);
+  const updatePaymentStatus = useUpdatePaymentStatus();
+  const initiateRefund = useInitiateRefund();
+
+  const columns = createPaymentColumns({
+    onViewPayment: (payment: AdminPaymentData) => {
+      setDrawer(payment);
+      setDrawerMode('details');
+    },
+    onUpdatePaymentStatus: (payment: AdminPaymentData) => {
+      setDrawer(payment);
+      setDrawerMode('update');
+    },
+    onInitiateRefund: (payment: AdminPaymentData) => {
+      setDrawer(payment);
+      setDrawerMode('refund');
+      setRefundAmount('');
+      setRefundReason('CANCELLATION_BY_PATIENT');
+      setRefundNotes('');
+    },
+  });
+
+  const handleUpdateStatus = async () => {
+    if (!drawer) return;
+    try {
+      await updatePaymentStatus.mutateAsync({
+        id: drawer.id,
+        paymentStatus: drawer.paymentStatus,
+      });
+      setDrawerMode('details');
+      void refetch();
+    } catch (error) {
+      // Error handling is done by the mutation hook
+      console.error('Failed to update payment status:', error);
+    }
   };
 
-  if (isError) {
-    return (
-      <div className="mt-8 flex flex-col gap-5">
-        <div className="text-destructive flex items-center justify-center p-12">
-          <p>Failed to load payments: {error instanceof Error ? error.message : 'Unknown error'}</p>
-          <button
-            onClick={() => refetch()}
-            className="text-primary ml-3 text-sm hover:underline"
-          >
-            Retry
-          </button>
-        </div>
-      </div>
-    );
-  }
+  const handleRefund = async () => {
+    if (!drawer) return;
+    const amount = parseFloat(refundAmount);
+    if (!amount || amount <= 0 || amount > drawer.amount) {
+      window.alert('Refund amount must be greater than 0 and no more than the appointment total.');
+      return;
+    }
+    try {
+      await initiateRefund.mutateAsync({
+        appointmentId: drawer.id,
+        amount,
+        reason: refundReason,
+        notes: refundNotes || null,
+      });
+      setDrawer(null);
+      void refetch();
+    } catch (error) {
+      // Error handling is done by the mutation hook
+      console.error('Failed to initiate refund:', error);
+    }
+  };
 
   return (
-    <div className="mt-8 flex flex-col gap-5">
-      {/* Metric Cards */}
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Metric
-          label="Today's revenue"
-          value={formatMoney(summary.paid)}
-          tone="bg-[#e9f8f3] text-[#258c70]"
-        />
-        <Metric
-          label="Pending payments"
-          value={formatMoney(summary.pending)}
-          tone="bg-[#fff3e7] text-[#d68b42]"
-        />
-        <Metric
-          label="Refunded payments"
-          value={formatMoney(summary.refunded)}
-          tone="bg-[#fff0ef] text-[#c9776d]"
-        />
-        <Metric
-          label="Total transactions"
-          value={String(summary.count)}
-          tone="bg-[#edf3ff] text-primary"
-        />
+    <div className="mt-8 space-y-5">
+      {/* Summary bar */}
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="border-border bg-card rounded-2xl border p-4 shadow-sm">
+          <p className="text-muted-foreground text-[11px] font-semibold">Total billed</p>
+          <p className="text-foreground mt-2 text-xl font-black tabular-nums">
+            {formatMoney(summary.total)}
+          </p>
+        </div>
+        <div className="border-border bg-card rounded-2xl border p-4 shadow-sm">
+          <p className="text-muted-foreground text-[11px] font-semibold">Collected (paid)</p>
+          <p className="text-foreground mt-2 text-xl font-black tabular-nums">
+            {formatMoney(summary.paid)}
+          </p>
+        </div>
+        <div className="border-border bg-card rounded-2xl border p-4 shadow-sm">
+          <p className="text-muted-foreground text-[11px] font-semibold">Pending</p>
+          <p className="text-foreground mt-2 text-xl font-black tabular-nums">
+            {formatMoney(summary.pending)}
+          </p>
+        </div>
+        <div className="border-border bg-card rounded-2xl border p-4 shadow-sm">
+          <p className="text-muted-foreground text-[11px] font-semibold">Refunded</p>
+          <p className="text-foreground mt-2 text-xl font-black tabular-nums">
+            {formatMoney(summary.refunded)}
+          </p>
+        </div>
       </div>
 
-      {/* Transactions Section */}
-      <section className="border-border bg-card rounded-2xl border shadow-sm">
-        {/* Section Header */}
-        <div className="border-border flex flex-col gap-4 border-b p-5 lg:flex-row lg:items-center lg:justify-between">
-          <div>
-            <h2 className="font-bold">Payment transactions</h2>
-            <p className="text-muted-foreground mt-1 text-xs">
-              {filteredTransactions.length} transactions match your filters
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => action('Transaction export prepared')}
-              className="inline-flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold"
-            >
-              <Download className="size-3.5" />
-              Export
-            </Button>
-            <Button
-              size="sm"
-              onClick={() => action('Receipt printer ready')}
-              className="inline-flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold"
-            >
-              <Printer className="size-3.5" />
-              Print report
-            </Button>
-          </div>
-        </div>
-
-        {/* Filter Bar */}
-        <div className="border-border flex flex-wrap gap-3 border-b p-4">
-          <label className="relative min-w-[220px] flex-1">
-            <Search className="text-muted-foreground absolute top-1/2 left-3 size-4 -translate-y-1/2" />
-            <input
-              aria-label="Search transactions"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search patient, doctor, or transaction ID"
-              className="border-border bg-background focus:border-primary focus:ring-primary/15 h-10 w-full rounded-xl border pr-3 pl-9 text-xs outline-none focus:ring-2"
+      {/* Filters toolbar */}
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:items-center">
+          <label className="relative min-w-50 flex-1">
+            <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400" />
+            <Input
+              aria-label="Search payments"
+              value={globalFilter}
+              onChange={(e) => {
+                setGlobalFilter(e.target.value);
+                setPagination((prev) => ({ ...prev, pageIndex: 0 }));
+              }}
+              placeholder="Search by patient or doctor..."
+              className="bg-background ring-offset-background placeholder:text-muted-foreground focus-visible:ring-ring h-10 w-full rounded-lg border px-4 py-2 pl-9 text-sm file:border-0 file:bg-transparent file:text-sm file:font-medium focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
             />
           </label>
-          <input
-            aria-label="Start date"
-            type="date"
-            value={startDate}
-            onChange={(e) => setStartDate(e.target.value)}
-            className="border-border bg-background h-10 rounded-xl border px-3 text-xs"
-          />
-          <input
-            aria-label="End date"
-            type="date"
-            value={endDate}
-            onChange={(e) => setEndDate(e.target.value)}
-            className="border-border bg-background h-10 rounded-xl border px-3 text-xs"
-          />
-          <select
-            aria-label="Doctor filter"
-            value={doctorFilter}
-            onChange={(e) => setDoctorFilter(e.target.value as 'All doctors' | string)}
-            className="border-border bg-background h-10 rounded-xl border px-3 text-xs"
-          >
-            {doctors.map((d) => (
-              <option key={d} value={d}>
-                {d}
-              </option>
-            ))}
-          </select>
-          <select
-            aria-label="Payment status"
-            value={status}
-            onChange={(e) => setStatus(e.target.value as 'All statuses' | PaymentStatus)}
-            className="border-border bg-background h-10 rounded-xl border px-3 text-xs"
-          >
-            {statusOptions.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {/* Desktop Table */}
-        <div className="hidden overflow-x-auto md:block">
-          <table className="w-full text-left text-sm">
-            <thead className="bg-secondary/60 text-muted-foreground text-[10px] font-bold tracking-wider uppercase">
-              <tr>
-                {[
-                  'Transaction ID',
-                  'Patient',
-                  'Doctor',
-                  'Appointment',
-                  'Amount',
-                  'Payment status',
-                  'Date',
-                  'Actions',
-                ].map((h) => (
-                  <th key={h} className="px-5 py-3 whitespace-nowrap">
-                    {h}
-                  </th>
+          <div className="grid w-full gap-3 sm:w-auto sm:grid-cols-3">
+            <Select
+              aria-label="Filter by payment status"
+              value={paymentStatus}
+              onValueChange={(value) => {
+                setPaymentStatus(value as (typeof paymentStatuses)[number]);
+                setPagination((prev) => ({ ...prev, pageIndex: 0 }));
+              }}
+            >
+              <SelectTrigger className="h-10 w-full min-w-40">
+                <SelectValue placeholder="All statuses" />
+              </SelectTrigger>
+              <SelectContent>
+                {paymentStatuses.map((s) => (
+                  <SelectItem key={s} value={s}>
+                    {s}
+                  </SelectItem>
                 ))}
-              </tr>
-            </thead>
-            <tbody className="divide-border divide-y">
-              {filteredTransactions.map((tx) => (
-                <Row key={tx.id} tx={tx} onView={() => setSelected(tx)} />
-              ))}
-            </tbody>
-          </table>
+              </SelectContent>
+            </Select>
+            <Select
+              aria-label="Filter by appointment type"
+              value={consultationType}
+              onValueChange={(value) => {
+                setConsultationType(value as (typeof consultationTypes)[number]);
+                setPagination((prev) => ({ ...prev, pageIndex: 0 }));
+              }}
+            >
+              <SelectTrigger className="h-10 w-full min-w-40">
+                <SelectValue placeholder="All types" />
+              </SelectTrigger>
+              <SelectContent>
+                {consultationTypes.map((t) => (
+                  <SelectItem key={t} value={t}>
+                    {t.replace('_', ' ')}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
         </div>
-
-        {/* Mobile Card View */}
-        <div className="flex flex-col gap-3 p-4 md:hidden">
-          {filteredTransactions.map((tx) => (
-            <div key={tx.id} className="border-border rounded-xl border p-4">
-              <div className="flex items-start justify-between">
-                <div>
-                  <p className="font-bold">{tx.patient}</p>
-                  <p className="text-muted-foreground mt-1 text-[11px]">
-                    {tx.id} · {tx.date}
-                  </p>
-                </div>
-                <Badge status={tx.status} />
-              </div>
-              <div className="mt-4 flex items-center justify-between">
-                <div>
-                  <p className="text-muted-foreground text-xs">{tx.doctor}</p>
-                  <p className="mt-1 font-black">{tx.amount}</p>
-                </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setSelected(tx)}
-                  className="rounded-lg px-3 py-1.5 text-[11px] font-bold"
-                >
-                  View details
-                </Button>
-              </div>
-            </div>
-          ))}
+        <div className="grid w-full gap-3 sm:w-auto sm:grid-cols-2">
+          <div className="flex items-center gap-2">
+            <label className="text-muted-foreground text-[10px] font-bold uppercase">From</label>
+            <Input
+              type="date"
+              value={dateFrom}
+              onChange={(e) => {
+                setDateFrom(e.target.value);
+                setPagination((prev) => ({ ...prev, pageIndex: 0 }));
+              }}
+              className="h-9 w-full text-xs"
+            />
+          </div>
+          <div className="flex items-center gap-2">
+            <label className="text-muted-foreground text-[10px] font-bold uppercase">To</label>
+            <Input
+              type="date"
+              value={dateTo}
+              onChange={(e) => {
+                setDateTo(e.target.value);
+                setPagination((prev) => ({ ...prev, pageIndex: 0 }));
+              }}
+              className="h-9 w-full text-xs"
+            />
+          </div>
         </div>
+        <Button
+          onClick={() => {
+            setGlobalFilter('');
+            setDateFrom('');
+            setDateTo('');
+            setPaymentStatus('All statuses');
+            setConsultationType('All types');
+            setPagination({ pageIndex: 0, pageSize: 20 });
+          }}
+          className="flex items-center gap-2"
+        >
+          <RefreshCw className="size-4" /> Reset filters
+        </Button>
+      </div>
 
-        {/* Empty State */}
-        {filteredTransactions.length === 0 && !isLoading && (
-          <div className="text-muted-foreground p-12 text-center text-sm">
-            No transactions match these filters.
+      {/* Payments Table - Using TanStack Table v9 with shadcn/ui */}
+      <div className="border-border bg-card overflow-hidden rounded-2xl border shadow-sm">
+        <DataTable
+          columns={columns}
+          data={filteredPayments}
+          rowCount={totalPayments}
+          pagination={pagination}
+          onPaginationChange={setPagination}
+          sorting={sorting}
+          onSortingChange={setSorting}
+          columnFilters={columnFilters}
+          onColumnFiltersChange={setColumnFilters}
+          isLoading={isLoading && payments.length === 0}
+          showColumnVisibility={true}
+          className="p-4"
+        />
+
+        {/* Error state */}
+        {isError && payments.length === 0 && (
+          <div className="text-destructive flex items-center justify-center p-12">
+            <p>
+              Failed to load payments: {error instanceof Error ? error.message : 'Unknown error'}
+            </p>
+            <button onClick={() => refetch()} className="text-primary ml-3 text-sm hover:underline">
+              Retry
+            </button>
           </div>
         )}
-      </section>
-
-      {/* Payment Detail Drawer */}
-      {selected && (
-        <PaymentDrawer tx={selected} onClose={() => setSelected(null)} onAction={action} />
-      )}
-
-      {/* Toast Notification */}
-      {notice && (
-        <div
-          role="status"
-          className="border-border bg-card fixed right-5 bottom-6 z-[70] flex items-center gap-2 rounded-xl border px-4 py-3 text-sm font-semibold shadow-lg"
-        >
-          <Check className="text-primary size-4" />
-          {notice}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function Row({ tx, onView }: { tx: Transaction; onView: () => void }) {
-  return (
-    <tr className="hover:bg-secondary/30">
-      <td className="text-primary px-5 py-4 text-xs font-bold">{tx.id}</td>
-      <td className="px-5 py-4 font-bold">{tx.patient}</td>
-      <td className="text-muted-foreground px-5 py-4 text-xs">{tx.doctor}</td>
-      <td className="text-muted-foreground px-5 py-4 text-xs">{tx.appointment}</td>
-      <td className="px-5 py-4 font-black">{tx.amount}</td>
-      <td className="px-5 py-4">
-        <Badge status={tx.status} />
-      </td>
-      <td className="text-muted-foreground px-5 py-4 text-xs whitespace-nowrap">{tx.date}</td>
-      <td className="px-5 py-4">
-        <Button variant="outline" size="xs" onClick={onView}>
-          View
-        </Button>
-      </td>
-    </tr>
-  );
-}
-
-function Metric({ label, value, tone }: { label: string; value: string; tone: string }) {
-  return (
-    <div className="border-border bg-card rounded-2xl border p-4 shadow-sm">
-      <div className={cn('mb-3 inline-flex rounded-lg px-2.5 py-1.5 text-lg font-black', tone)}>
-        {value}
       </div>
-      <p className="text-muted-foreground text-xs">{label}</p>
-    </div>
-  );
-}
 
-function Badge({ status }: { status: TransactionStatus }) {
-  return (
-    <span
-      className={cn(
-        'rounded-full px-2.5 py-1 text-[10px] font-black',
-        status === 'PAID' && 'bg-[#e9f8f3] text-[#258c70]',
-        status === 'PENDING' && 'bg-[#fff3e7] text-[#b8742c]',
-        status === 'REFUNDED' && 'bg-[#fff0ef] text-[#bd6c63]'
+      {/* Payment Detail / Billing Drawer */}
+      {drawer && (
+        <div className="fixed inset-0 z-50">
+          <div className="bg-card/30 absolute inset-0" onClick={() => setDrawer(null)} />
+          <aside className="bg-card absolute top-0 right-0 h-full w-full max-w-md overflow-y-auto p-6 shadow-2xl">
+            <button
+              onClick={() => setDrawer(null)}
+              aria-label="Close payment details"
+              className="float-right rounded-lg p-2 text-slate-400 hover:bg-slate-100"
+            >
+              <X className="size-5" />
+            </button>
+
+            {drawerMode === 'details' && (
+              <div className="mt-8">
+                <div className="bg-primary/10 text-primary grid size-16 place-items-center rounded-2xl text-xl font-bold">
+                  {drawer.patientInitials}
+                </div>
+                <h2 className="mt-4 text-xl font-black">{drawer.patientName}</h2>
+                <p className="mt-1 text-sm text-slate-500">
+                  #{drawer.patientId} · {drawer.patientEmail}
+                </p>
+                <div className="mt-4 flex gap-2">
+                  <Badge>{statusLabel(drawer.status)}</Badge>
+                  <BadgeComponent tone={getPaymentStatusBadgeTone(drawer.paymentStatus)}>
+                    {getPaymentStatusLabel(drawer.paymentStatus)}
+                  </BadgeComponent>
+                </div>
+
+                {/* Billing information (spec 5.3) */}
+                <div className="bg-muted mt-8 space-y-4 rounded-2xl p-4 text-sm">
+                  <div className="flex items-center gap-2">
+                    <CreditCard className="text-primary size-4" />
+                    <h2 className="text-sm font-bold">Billing information</h2>
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <p className="text-muted-foreground text-[10px] font-bold uppercase">Total</p>
+                      <p className="text-foreground tabular-nums">{formatMoney(drawer.amount)}</p>
+                    </div>
+                    <div>
+                      <p className="text-muted-foreground text-[10px] font-bold uppercase">
+                        Amount paid
+                      </p>
+                      <p className="text-foreground tabular-nums">
+                        {formatMoney(drawer.amountPaid)}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-muted-foreground text-[10px] font-bold uppercase">
+                        Amount refunded
+                      </p>
+                      <p className="text-foreground tabular-nums">
+                        {formatMoney(drawer.amountRefunded)}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-muted-foreground text-[10px] font-bold uppercase">
+                        Payment method
+                      </p>
+                      <p className="text-foreground">•••• •••• •••• {drawer.id.slice(-4)}</p>
+                    </div>
+                  </div>
+                  <p>
+                    <strong>Billing date</strong>
+                    <br />
+                    <span className="text-slate-500">{drawer.created}</span>
+                  </p>
+                </div>
+
+                {/* Appointment details */}
+                <div className="bg-muted mt-8 space-y-4 rounded-2xl p-4 text-sm">
+                  <h2 className="text-sm font-bold">Appointment details</h2>
+                  <p>
+                    <strong>Doctor</strong>
+                    <br />
+                    <span className="text-slate-500">{drawer.doctorName}</span>
+                  </p>
+                  <p>
+                    <strong>Specialty</strong>
+                    <br />
+                    <span className="text-slate-500">{drawer.specialty}</span>
+                  </p>
+                  <p>
+                    <strong>Clinic</strong>
+                    <br />
+                    <span className="text-slate-500">{drawer.clinic}</span>
+                  </p>
+                  <p>
+                    <strong>Date &amp; time</strong>
+                    <br />
+                    <span className="text-slate-500">
+                      {drawer.date} at {drawer.time}
+                    </span>
+                  </p>
+                  <p>
+                    <strong>Consultation type</strong>
+                    <br />
+                    <span className="text-slate-500">
+                      {drawer.consultationType.replace('_', ' ')}
+                    </span>
+                  </p>
+                  {drawer.raw.symptoms && (
+                    <p>
+                      <strong>Symptoms</strong>
+                      <br />
+                      <span className="text-slate-500">{drawer.raw.symptoms}</span>
+                    </p>
+                  )}
+                  {drawer.raw.notes && (
+                    <p>
+                      <strong>Notes</strong>
+                      <br />
+                      <span className="text-slate-500">{drawer.raw.notes}</span>
+                    </p>
+                  )}
+                </div>
+
+                <Separator className="mt-6" />
+                <div className="mt-6 grid gap-2">
+                  {drawer.paymentStatus !== 'PAID' && (
+                    <button
+                      onClick={() => setDrawerMode('update')}
+                      className="rounded-xl border px-4 py-3 text-sm font-bold"
+                    >
+                      Update payment status
+                    </button>
+                  )}
+                  {drawer.paymentStatus === 'PAID' && (
+                    <button
+                      onClick={() => setDrawerMode('refund')}
+                      className="border-destructive text-destructive rounded-xl border px-4 py-3 text-sm font-bold"
+                    >
+                      Initiate refund
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {drawerMode === 'update' && (
+              <div className="mt-8">
+                <button
+                  onClick={() => setDrawerMode('details')}
+                  className="hover:text-primary flex items-center gap-1 text-sm font-medium text-slate-500"
+                >
+                  <ArrowLeft className="size-4" /> Back
+                </button>
+                <h2 className="mt-4 text-xl font-black">Update payment status</h2>
+                <p className="mt-1 text-sm text-slate-500">
+                  Change the payment status for appointment #{drawer.id}
+                </p>
+                <div className="bg-muted mt-8 space-y-4 rounded-2xl p-4 text-sm">
+                  <Label htmlFor="new-payment-status">New payment status</Label>
+                  <Select
+                    value={drawer.paymentStatus}
+                    onValueChange={(value) => {
+                      setDrawer({
+                        ...drawer,
+                        paymentStatus: value as PaymentStatus,
+                      });
+                    }}
+                  >
+                    <SelectTrigger className="h-10">
+                      <SelectValue placeholder={getPaymentStatusLabel(drawer.paymentStatus)} />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {[...paymentStatuses]
+                        .filter((s) => s !== 'All statuses')
+                        .map((s) => (
+                          <SelectItem key={s} value={s}>
+                            {getPaymentStatusLabel(s as PaymentStatus)}
+                          </SelectItem>
+                        ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="mt-6 grid gap-2">
+                  <button
+                    onClick={() => setDrawerMode('details')}
+                    className="rounded-xl border px-4 py-3 text-sm font-bold"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    onClick={handleUpdateStatus}
+                    disabled={updatePaymentStatus.isPending}
+                    className="bg-primary rounded-xl px-4 py-3 text-sm font-bold text-white disabled:opacity-60"
+                  >
+                    {updatePaymentStatus.isPending ? 'Updating...' : 'Update status'}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {drawerMode === 'refund' && (
+              <div className="mt-8">
+                <button
+                  onClick={() => setDrawerMode('details')}
+                  className="hover:text-primary flex items-center gap-1 text-sm font-medium text-slate-500"
+                >
+                  <ArrowLeft className="size-4" /> Back
+                </button>
+                <h2 className="mt-4 text-xl font-black">Initiate refund</h2>
+                <p className="mt-1 text-sm text-slate-500">Refund for appointment #{drawer.id}</p>
+                <div className="bg-muted mt-8 space-y-4 rounded-2xl p-4 text-sm">
+                  <div>
+                    <Label htmlFor="refund-amount">Refund amount</Label>
+                    <p className="text-muted-foreground text-[10px]">
+                      Maximum refundable: {formatMoney(drawer.amount)}
+                    </p>
+                    <Input
+                      id="refund-amount"
+                      type="number"
+                      value={refundAmount}
+                      onChange={(e) => setRefundAmount(e.target.value)}
+                      min="0"
+                      step="0.01"
+                      className="h-10"
+                    />
+                  </div>
+                  <div>
+                    <Label htmlFor="refund-reason">Reason</Label>
+                    <Select
+                      value={refundReason}
+                      onValueChange={(value) => setRefundReason(value as RefundInput['reason'])}
+                    >
+                      <SelectTrigger className="h-10">
+                        <SelectValue placeholder="Select a reason" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="CANCELLATION_BY_PATIENT">
+                          Cancellation by patient
+                        </SelectItem>
+                        <SelectItem value="CANCELLATION_BY_DOCTOR">
+                          Cancellation by doctor
+                        </SelectItem>
+                        <SelectItem value="INSURANCE">Insurance</SelectItem>
+                        <SelectItem value="PATIENT_REQUEST">Patient request</SelectItem>
+                        <SelectItem value="OTHER">Other</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div>
+                    <Label htmlFor="refund-notes">Processing notes (optional)</Label>
+                    <Textarea
+                      id="refund-notes"
+                      value={refundNotes}
+                      onChange={(e) => setRefundNotes(e.target.value)}
+                      rows={3}
+                      className="h-24"
+                    />
+                  </div>
+                </div>
+                <div className="mt-6 grid gap-2">
+                  <button
+                    onClick={() => setDrawerMode('details')}
+                    className="rounded-xl border px-4 py-3 text-sm font-bold"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    onClick={handleRefund}
+                    disabled={initiateRefund.isPending || !refundReason || !refundAmount}
+                    className="bg-destructive rounded-xl px-4 py-3 text-sm font-bold text-white disabled:opacity-60"
+                  >
+                    {initiateRefund.isPending ? 'Processing...' : 'Initiate refund'}
+                  </button>
+                </div>
+              </div>
+            )}
+          </aside>
+        </div>
       )}
-    >
-      {status}
-    </span>
-  );
-}
 
-function PaymentDrawer({
-  tx,
-  onClose,
-  onAction,
-}: {
-  tx: Transaction;
-  onClose: () => void;
-  onAction: (text: string) => void;
-}) {
-  return (
-    <>
-      <div className="bg-foreground/20 fixed inset-0 z-50" onClick={onClose} aria-hidden="true" />
-      <aside
-        role="dialog"
-        aria-label="Payment details"
-        className="border-border bg-card fixed inset-y-0 right-0 z-[60] flex w-full max-w-[480px] flex-col overflow-y-auto border-l shadow-2xl"
-      >
-        <div className="border-border flex items-center justify-between border-b p-5">
-          <div>
-            <p className="text-primary text-[10px] font-bold tracking-wider uppercase">
-              Payment detail
-            </p>
-            <h2 className="mt-1 text-lg font-black">{tx.id}</h2>
-          </div>
-          <button
-            onClick={onClose}
-            className="hover:bg-secondary rounded-lg p-2"
-            aria-label="Close details"
-          >
-            <X className="size-5" />
-          </button>
-        </div>
-        <div className="flex flex-1 flex-col gap-5 p-5">
-          <div className="bg-secondary/60 rounded-2xl p-5">
-            <div className="flex items-start justify-between">
-              <div>
-                <p className="text-sm font-bold">{tx.patient}</p>
-                <p className="text-muted-foreground mt-1 text-xs">{tx.doctor}</p>
-              </div>
-              <Badge status={tx.status} />
-            </div>
-            <p className="mt-5 text-3xl font-black">{tx.amount}</p>
-            <p className="text-muted-foreground mt-1 text-xs">{tx.date}</p>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Info label="Appointment" value={tx.appointment} />
-            <Info label="Payment method" value="Visa •••• 4242" />
-            <Info label="Service" value="General consultation" />
-            <Info label="Receipt number" value={`RCP-${tx.id.split('-').slice(1).join('-')}`} />
-          </div>
-          <div className="border-border rounded-2xl border p-5">
-            <div className="flex items-center gap-3">
-              <div className="bg-primary/10 text-primary grid size-10 place-items-center rounded-xl">
-                <Receipt className="size-5" />
-              </div>
-              <div>
-                <p className="font-bold">Professional receipt</p>
-                <p className="text-muted-foreground text-xs">MediBook Healthcare · Tax invoice</p>
-              </div>
-            </div>
-            <div className="border-border mt-5 flex items-center justify-between border-t pt-4 text-sm">
-              <span className="text-muted-foreground">Consultation fee</span>
-              <strong>{tx.amount}</strong>
-            </div>
-            <div className="mt-2 flex items-center justify-between text-sm">
-              <span className="text-muted-foreground">Total paid</span>
-              <strong className="text-primary">{tx.amount}</strong>
-            </div>
-          </div>
-          <div className="mt-auto flex flex-wrap gap-2">
-            <Button
-              onClick={() =>
-                onAction(
-                  tx.status === 'PENDING' ? 'Payment marked as paid' : 'Payment already settled'
-                )
-              }
-              className="bg-primary text-primary-foreground flex-1 rounded-xl px-4 py-3 text-xs font-bold"
-            >
-              Mark paid
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() => onAction('Refund request created')}
-              className="flex-1 rounded-xl px-4 py-3 text-xs font-bold"
-            >
-              Issue refund
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() => onAction('Receipt ready to print')}
-              className="inline-flex items-center gap-2 rounded-xl px-4 py-3 text-xs font-bold"
-            >
-              <Printer className="size-4" />
-              Print receipt
-            </Button>
-          </div>
-        </div>
-      </aside>
-    </>
-  );
-}
-
-function Info({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="border-border rounded-xl border p-3">
-      <p className="text-muted-foreground text-[10px] font-bold tracking-wider uppercase">
-        {label}
-      </p>
-      <p className="mt-1 text-xs font-bold">{value}</p>
+      {/* Toaster for notifications */}
+      <Toaster />
     </div>
   );
 }
+
+export default StaffBilling;
