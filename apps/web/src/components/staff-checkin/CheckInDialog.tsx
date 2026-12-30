@@ -12,16 +12,28 @@ import {
   DialogClose,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
-import { CheckCheck, Loader2, UserRound, CreditCard, DollarSign } from 'lucide-react';
+import { Textarea } from '@/components/ui/textarea';
+import { CheckCheck, Loader2, UserRound, CreditCard, DollarSign, FileText } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
-const PAYMENT_OPTIONS: readonly ['PENDING', 'PAID'] = ['PENDING', 'PAID'];
+// Frontend display values (normalized from backend)
+const PAYMENT_OPTIONS: readonly ['Pending', 'Paid'] = ['Pending', 'Paid'];
+
+// Map frontend display values to backend enum values
+const paymentStatusToBackend: Record<string, 'PENDING' | 'PAID'> = {
+  Pending: 'PENDING',
+  Paid: 'PAID',
+};
 
 export interface CheckInDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   appointment: Appointment;
-  onConfirm: (appointmentId: string, paymentStatus: 'PENDING' | 'PAID') => void;
+  onConfirm: (
+    appointmentId: string,
+    paymentStatus: 'PENDING' | 'PAID',
+    notes: string | undefined
+  ) => void;
   /** Whether the check-in mutation for this appointment is in flight */
   checkingIn: boolean;
 }
@@ -33,13 +45,15 @@ export function CheckInDialog({
   onConfirm,
   checkingIn,
 }: CheckInDialogProps) {
-  const [paymentStatus, setPaymentStatus] = React.useState<'PENDING' | 'PAID'>(
-    appointment.payment === 'Paid' ? 'PAID' : 'PENDING'
+  // appointment.payment is now normalized (e.g., 'Pending' or 'Paid')
+  const [paymentStatus, setPaymentStatus] = React.useState<'Pending' | 'Paid'>(
+    appointment.payment === 'Paid' ? 'Paid' : 'Pending'
   );
+  const [notes, setNotes] = React.useState<string>('');
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent className="max-w-md">
         <DialogClose />
         <DialogHeader>
           <DialogTitle>Confirm patient check-in</DialogTitle>
@@ -57,7 +71,7 @@ export function CheckInDialog({
             </p>
           </div>
         </div>
-        <div className="space-y-3">
+        <div className="space-y-4">
           <div className="space-y-2">
             <div className="flex items-center gap-2">
               <label className="text-muted-foreground text-xs font-semibold tracking-wider uppercase">
@@ -85,7 +99,7 @@ export function CheckInDialog({
                     className="accent-primary"
                     aria-label={`Mark payment as ${value.toLowerCase()}`}
                   />
-                  {value === 'PENDING' ? (
+                  {value === 'Pending' ? (
                     <>
                       <CreditCard className="size-4" aria-hidden="true" />
                       Pending
@@ -100,6 +114,24 @@ export function CheckInDialog({
               ))}
             </div>
           </div>
+          <div className="space-y-2">
+            <label className="text-muted-foreground flex items-center gap-1.5 text-xs font-semibold tracking-wider uppercase">
+              <FileText className="size-3.5" aria-hidden="true" />
+              Check-in notes (optional)
+            </label>
+            <Textarea
+              placeholder="Add any check-in notes (e.g., patient arrived early, special requirements)..."
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              className="min-h-[80px] resize-none text-sm"
+              maxLength={500}
+              disabled={checkingIn}
+              aria-label="Check-in notes"
+            />
+            <p className="text-muted-foreground text-right text-xs">
+              {notes.length}/500 characters
+            </p>
+          </div>
         </div>
         <DialogFooter>
           <Button
@@ -113,7 +145,13 @@ export function CheckInDialog({
           <Button
             variant="default"
             size="sm"
-            onClick={() => onConfirm(appointment.id, paymentStatus)}
+            onClick={() =>
+              onConfirm(
+                appointment.id,
+                paymentStatusToBackend[paymentStatus],
+                notes.trim() || undefined
+              )
+            }
             disabled={checkingIn}
             className="gap-1.5"
           >

@@ -8,36 +8,44 @@ import type { Appointment } from './StaffCheckin';
 const columnHelper = createColumnHelper<DataTableFeatures, Record<string, unknown>>();
 
 // Status badge variant mapping for clinical precision palette
+// Handles normalized frontend display values (from transformToAppointment)
 const getStatusVariant = (
   status: string
 ): 'default' | 'success' | 'warning' | 'destructive' | 'secondary' => {
-  const lower = status.toLowerCase();
-  if (lower.includes('waiting') || lower.includes('pending')) return 'warning';
-  if (
-    lower.includes('checked in') ||
-    lower.includes('checked-in') ||
-    lower.includes('checked_in') ||
-    lower.includes('confirmed')
-  )
-    return 'success';
-  if (lower.includes('consultation') || lower.includes('in progress')) return 'default';
-  if (lower.includes('completed') || lower.includes('done')) return 'success';
-  if (lower.includes('no-show') || lower.includes('cancelled') || lower.includes('cancel'))
-    return 'destructive';
-  return 'default';
+  switch (status) {
+    case 'Waiting':
+      return 'warning';
+    case 'Checked In':
+    case 'Completed':
+      return 'success';
+    case 'In Consultation':
+      return 'default';
+    case 'No-show':
+    case 'Cancelled':
+      return 'destructive';
+    default:
+      return 'default';
+  }
 };
 
 // Payment status badge variant mapping
+// Handles normalized frontend display values (from transformToAppointment)
 const getPaymentVariant = (
   status: string
 ): 'default' | 'success' | 'warning' | 'destructive' | 'secondary' => {
-  const lower = status.toLowerCase();
-  if (lower.includes('paid') || lower.includes('completed')) return 'success';
-  if (lower.includes('pending') || lower.includes('awaiting')) return 'warning';
-  if (lower.includes('refunded') || lower.includes('failed') || lower.includes('declined'))
-    return 'destructive';
-  if (lower.includes('partial')) return 'default';
-  return 'default';
+  switch (status) {
+    case 'Paid':
+      return 'success';
+    case 'Pending':
+      return 'warning';
+    case 'Refunded':
+    case 'Failed':
+      return 'destructive';
+    case 'Partial':
+      return 'default';
+    default:
+      return 'default';
+  }
 };
 
 // Helper to get initials from name
@@ -129,13 +137,11 @@ export const columns = columnHelper.columns([
 ]);
 
 // Statuses that are eligible for patient check-in.
-// The backend requires the appointment to be SCHEDULED; we also accept
-// UI-facing waiting/pending values for robustness.
-const CHECKIN_ELIGIBLE_STATUSES = ['SCHEDULED', 'WAITING', 'PENDING'];
+// Backend only allows check-in for SCHEDULED status, which maps to 'Waiting' in frontend.
+const CHECKIN_ELIGIBLE_STATUSES = ['Waiting'];
 
 function isCheckinEligible(status: string): boolean {
-  const lower = status.toLowerCase();
-  return CHECKIN_ELIGIBLE_STATUSES.some((eligible) => lower.includes(eligible.toLowerCase()));
+  return CHECKIN_ELIGIBLE_STATUSES.includes(status);
 }
 
 // Options for the staff check-in action column

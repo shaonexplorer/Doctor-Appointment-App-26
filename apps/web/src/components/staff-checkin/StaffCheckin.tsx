@@ -72,13 +72,31 @@ function transformToAppointment(ui: DoctorAppointmentResponse): Appointment {
     hour12: false,
   });
 
+  // Normalize backend enum values to frontend display values
+  const statusMap: Record<string, string> = {
+    SCHEDULED: 'Waiting',
+    CHECKED_IN: 'Checked In',
+    IN_CONSULTATION: 'In Consultation',
+    COMPLETED: 'Completed',
+    CANCELLED: 'Cancelled',
+    NO_SHOW: 'No-show',
+  };
+
+  const paymentMap: Record<string, string> = {
+    PENDING: 'Pending',
+    PAID: 'Paid',
+    PARTIAL: 'Partial',
+    FAILED: 'Failed',
+    REFUNDED: 'Refunded',
+  };
+
   return {
     id: ui.id,
     patientName,
     doctor: doctorName,
     time,
-    status: ui.status,
-    payment: ui.paymentStatus,
+    status: statusMap[ui.status] || ui.status,
+    payment: paymentMap[ui.paymentStatus] || ui.paymentStatus,
   };
 }
 
@@ -160,10 +178,12 @@ export function StaffCheckin() {
     mutationFn: ({
       appointmentId,
       paymentStatus,
+      notes,
     }: {
       appointmentId: string;
       paymentStatus: 'PENDING' | 'PAID';
-    }) => appointmentApi.checkInPatient(appointmentId, undefined, paymentStatus),
+      notes?: string;
+    }) => appointmentApi.checkInPatient(appointmentId, notes, paymentStatus),
     onMutate: ({ appointmentId }) => {
       setCheckingIn((prev) => new Set([...prev, appointmentId]));
     },
@@ -428,9 +448,9 @@ export function StaffCheckin() {
             setCheckInDialog({ open, appointmentId: checkInDialog.appointmentId })
           }
           appointment={appointments.find((a) => a.id === checkInDialog.appointmentId)!}
-          onConfirm={(appointmentId: string, paymentStatus: 'PENDING' | 'PAID') => {
+          onConfirm={(appointmentId: string, paymentStatus: 'PENDING' | 'PAID', notes?: string) => {
             setCheckInDialog({ open: false, appointmentId: null });
-            checkInMutation.mutate({ appointmentId, paymentStatus });
+            checkInMutation.mutate({ appointmentId, paymentStatus, notes });
           }}
           checkingIn={checkInMutation.isPending && checkingIn.has(checkInDialog.appointmentId!)}
         />

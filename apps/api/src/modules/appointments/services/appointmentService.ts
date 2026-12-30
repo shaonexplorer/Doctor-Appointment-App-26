@@ -1431,6 +1431,52 @@ export class AppointmentService {
       ...(paymentStatus ? { paymentStatus } : {}),
     });
 
+    // If payment status is PAID, interact with Payment model
+    if (paymentStatus === 'PAID' && this.paymentService) {
+      try {
+        // Find existing payment or create one from appointment
+        const existingPayment = await this.paymentService.getPaymentByAppointmentId(
+          appointmentId,
+          userId,
+          userType
+        );
+
+        if (existingPayment) {
+          // Update existing payment to PAID
+          await this.paymentService.updatePaymentStatus(
+            existingPayment.id,
+            userId,
+            userType,
+            PaymentStatus.PAID,
+            Number(existingPayment.amount), // amountPaid = full amount
+            undefined, // externalTransactionId
+            undefined // gatewayResponse
+          );
+        } else {
+          // Create new payment record and mark as PAID
+          const payment = await this.paymentService.createPaymentFromAppointment(
+            appointmentId,
+            appointment.patientId,
+            PaymentMethod.CASH, // Default to cash for in-person check-in payments
+            null, // paymentMethodDetails
+            'Payment collected at check-in'
+          );
+          await this.paymentService.updatePaymentStatus(
+            payment.id,
+            userId,
+            userType,
+            PaymentStatus.PAID,
+            Number(payment.amount),
+            undefined,
+            undefined
+          );
+        }
+      } catch (error) {
+        // Log error but don't fail the check-in - payment can be processed separately
+        console.error('Failed to process payment during check-in:', error);
+      }
+    }
+
     // Send check-in notification to patient (use appointment's doctor)
     await this.sendCheckInNotification(appointment);
 
