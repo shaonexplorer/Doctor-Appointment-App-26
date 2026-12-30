@@ -14,7 +14,7 @@ import {
   ResetPasswordSchema,
   VerifyEmailSchema,
   ChangePasswordSchema,
-} from '@doctor-appointment-app/shared';
+} from '@doctor-appointment-app/shared/schemas';
 import type {
   RegisterInput,
   LoginInput,
@@ -22,7 +22,7 @@ import type {
   ResetPasswordInput,
   VerifyEmailInput,
   ChangePasswordInput,
-} from '@doctor-appointment-app/shared';
+} from '@doctor-appointment-app/shared/types';
 
 // Re-export shared schemas as the canonical validation
 export {

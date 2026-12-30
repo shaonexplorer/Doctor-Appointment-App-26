@@ -8,7 +8,7 @@ import { prismaAdapter } from 'better-auth/adapters/prisma';
 import { multiSession, emailOTP } from 'better-auth/plugins';
 import { dash } from '@better-auth/infra';
 import type { PrismaClient } from '@prisma/client';
-import { UserType } from '@doctor-appointment-app/shared';
+import { UserType } from '@doctor-appointment-app/shared/constants';
 import bcrypt from 'bcryptjs';
 import { sendVerificationOTP, sendPasswordResetEmail } from './email';
 
