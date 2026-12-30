@@ -6,7 +6,7 @@
 import type { Request, Response, NextFunction } from 'express';
 import { auth } from '../../index';
 import { prisma } from '../../index';
-import { UserType } from '@doctor-appointment-app/shared';
+import { UserType } from '@doctor-appointment-app/shared/constants';
 import { AppError } from './errorHandler';
 
 export interface AuthenticatedRequest extends Request {
