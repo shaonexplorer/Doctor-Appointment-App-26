@@ -237,7 +237,7 @@ export function StaffBilling() {
       </div>
 
       {/* Filters toolbar */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col flex-wrap gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:items-center">
           <label className="relative min-w-50 flex-1">
             <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400" />

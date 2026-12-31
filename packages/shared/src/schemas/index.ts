@@ -412,12 +412,23 @@ const statusArrayOrSingle = z.preprocess(
   z.array(z.nativeEnum(AppointmentStatus))
 );
 
+// Accepts ISO datetimes (with or without offset) as well as plain dates
+// (YYYY-MM-DD) from <input type="date">; rejects clearly invalid strings.
+const optionalDateFilter = z
+  .string()
+  .optional()
+  .refine((val) => val === undefined || val === '' || !isNaN(new Date(val).getTime()), {
+    message: 'Invalid date format',
+  });
+
 export const AppointmentFiltersSchema = z.object({
   status: statusArrayOrSingle.optional(),
-  dateFrom: z.string().datetime({ offset: true }).optional(),
-  dateTo: z.string().datetime({ offset: true }).optional(),
+  dateFrom: optionalDateFilter,
+  dateTo: optionalDateFilter,
   doctorId: z.string().cuid().optional(),
   patientId: z.string().cuid().optional(),
+  // Search across patient/doctor names and emails (applied server-side)
+  search: z.string().optional(),
   page: z.coerce.number().int().positive().default(1),
   limit: z.coerce.number().int().positive().max(1000).default(20),
   sortBy: z.string().optional(),

@@ -155,31 +155,57 @@ export class AppointmentRepository {
     userId?: string,
     userType?: UserType
   ): Promise<PaginatedResponse<AppointmentWithRelations>> {
-    const { page, limit, status, dateFrom, dateTo, doctorId, patientId, sortBy, sortOrder } =
-      filters;
+    const {
+      page,
+      limit,
+      status,
+      dateFrom,
+      dateTo,
+      doctorId,
+      patientId,
+      search,
+      sortBy,
+      sortOrder,
+    } = filters;
     const skip = (page - 1) * limit;
 
-    const where: Prisma.AppointmentWhereInput = {};
+    const conditions: Prisma.AppointmentWhereInput[] = [];
 
     // Apply user-based filtering
     if (userType === UserType.PATIENT && userId) {
-      where.patientId = userId;
+      conditions.push({ patientId: userId });
     } else if (userType === UserType.DOCTOR && userId) {
-      where.doctorId = userId;
+      conditions.push({ doctorId: userId });
     } else if (userType === UserType.ADMIN || userType === UserType.STAFF) {
       // Admin/Staff can see all, apply additional filters
-      if (doctorId) where.doctorId = doctorId;
-      if (patientId) where.patientId = patientId;
+      if (doctorId) conditions.push({ doctorId });
+      if (patientId) conditions.push({ patientId });
     }
 
     if (status && status.length > 0) {
-      where.status = { in: status };
+      conditions.push({ status: { in: status } });
     }
     if (dateFrom || dateTo) {
-      where.createdAt = {};
-      if (dateFrom) where.createdAt.gte = new Date(dateFrom);
-      if (dateTo) where.createdAt.lte = new Date(dateTo);
+      const createdAt: Record<string, Date> = {};
+      if (dateFrom) createdAt.gte = new Date(dateFrom);
+      if (dateTo) createdAt.lte = new Date(dateTo);
+      conditions.push({ createdAt });
     }
+    if (search) {
+      conditions.push({
+        OR: [
+          { patient: { firstName: { contains: search, mode: 'insensitive' } } },
+          { patient: { lastName: { contains: search, mode: 'insensitive' } } },
+          { patient: { email: { contains: search, mode: 'insensitive' } } },
+          { doctor: { firstName: { contains: search, mode: 'insensitive' } } },
+          { doctor: { lastName: { contains: search, mode: 'insensitive' } } },
+          { doctor: { email: { contains: search, mode: 'insensitive' } } },
+        ],
+      });
+    }
+
+    const where: Prisma.AppointmentWhereInput =
+      conditions.length > 0 ? ({ AND: conditions } as Prisma.AppointmentWhereInput) : {};
 
     const [appointments, total] = await Promise.all([
       this.prisma.appointment.findMany({
