@@ -28,7 +28,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Separator } from '@/components/ui/separator';
-import { Toaster } from '@/components/ui/toast';
+import { Toaster, toast } from '@/components/ui/toast';
 import { Badge } from '@/components/ui/badge';
 
 const paymentStatuses = ['All statuses', 'PENDING', 'PAID', 'REFUNDED'] as const;
@@ -171,14 +171,23 @@ export function StaffBilling() {
 
   const handleUpdateStatus = async () => {
     if (!drawer) return;
+    const previousStatus = drawer.paymentStatus;
     try {
       await updatePaymentStatus.mutateAsync({
         id: drawer.id,
         paymentStatus: drawer.paymentStatus,
       });
-      setDrawerMode('details');
+      setDrawer(null);
+      toast.add({ title: 'Payment status updated', type: 'success' });
       void refetch();
     } catch (error) {
+      // Roll back the optimistically updated status so the UI matches the server
+      setDrawer((prev) => (prev ? { ...prev, paymentStatus: previousStatus } : null));
+      toast.add({
+        title: 'Failed to update payment status',
+        description: error instanceof Error ? error.message : 'Please try again.',
+        type: 'error',
+      });
       // Error handling is done by the mutation hook
       console.error('Failed to update payment status:', error);
     }
@@ -575,17 +584,17 @@ export function StaffBilling() {
                     <p className="text-muted-foreground text-[10px]">
                       Maximum refundable: {formatMoney(drawer.amount)}
                     </p>
-                    <Input
-                      id="refund-amount"
-                      type="number"
-                      value={refundAmount}
-                      onChange={(e) => setRefundAmount(e.target.value)}
-                      min="0"
-                      step="0.01"
-                      className="h-10"
-                    />
                   </div>
-                  <div>
+                  <Input
+                    id="refund-amount"
+                    type="number"
+                    value={refundAmount}
+                    onChange={(e) => setRefundAmount(e.target.value)}
+                    min="0"
+                    step="0.01"
+                    className="h-10"
+                  />
+                  <div className="grid gap-2">
                     <Label htmlFor="refund-reason">Reason</Label>
                     <Select
                       value={refundReason}
@@ -607,7 +616,7 @@ export function StaffBilling() {
                       </SelectContent>
                     </Select>
                   </div>
-                  <div>
+                  <div className="grid gap-2">
                     <Label htmlFor="refund-notes">Processing notes (optional)</Label>
                     <Textarea
                       id="refund-notes"

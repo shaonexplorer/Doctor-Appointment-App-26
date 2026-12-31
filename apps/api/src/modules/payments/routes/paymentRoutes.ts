@@ -7,7 +7,6 @@ import { Router } from 'express';
 import type { PaymentController } from '../controllers/paymentController';
 import { requireAuth, requireRole } from '../../../shared/middleware/auth';
 import { UserType } from '@doctor-appointment-app/shared';
-import { asyncHandler } from '../../../shared/utils';
 import { createAuditLogger } from '../../../shared/middleware/auditLogger';
 import {
   validateCreatePayment,
@@ -46,27 +45,19 @@ export function createPaymentRoutes(paymentController: PaymentController): Route
   // ==================== PAYMENT ENDPOINTS ====================
 
   // List payments (Admin/Staff see all, Patient/Doctor see own)
-  router.get('/', validatePaymentFilters, asyncHandler(paymentController.listPayments));
+  router.get('/', validatePaymentFilters, paymentController.listPayments);
 
   // Get billing info for appointment (accessible by patient, doctor, admin, staff)
-  router.get('/appointment/:appointmentId/billing', asyncHandler(paymentController.getBillingInfo));
+  router.get('/appointment/:appointmentId/billing', paymentController.getBillingInfo);
 
   // Get payment by appointment ID (accessible by patient, doctor, admin, staff)
-  router.get(
-    '/appointment/:appointmentId',
-    asyncHandler(paymentController.getPaymentByAppointment)
-  );
+  router.get('/appointment/:appointmentId', paymentController.getPaymentByAppointment);
 
   // Get payment by ID
-  router.get('/:id', asyncHandler(paymentController.getPayment));
+  router.get('/:id', paymentController.getPayment);
 
   // Create payment (internal use - typically called from appointment booking)
-  router.post(
-    '/',
-    auditPayment,
-    validateCreatePayment,
-    asyncHandler(paymentController.createPayment)
-  );
+  router.post('/', auditPayment, validateCreatePayment, paymentController.createPayment);
 
   // Update payment (Admin/Staff only)
   router.patch(
@@ -74,7 +65,7 @@ export function createPaymentRoutes(paymentController: PaymentController): Route
     adminStaffMiddleware,
     auditPayment,
     validateUpdatePayment,
-    asyncHandler(paymentController.updatePayment)
+    paymentController.updatePayment
   );
 
   // Update payment status (Admin/Staff only - simplified)
@@ -83,7 +74,7 @@ export function createPaymentRoutes(paymentController: PaymentController): Route
     adminStaffMiddleware,
     auditPayment,
     validatePaymentStatusUpdate,
-    asyncHandler(paymentController.updatePaymentStatus)
+    paymentController.updatePaymentStatus
   );
 
   // ==================== REFUND ENDPOINTS ====================
@@ -93,11 +84,11 @@ export function createPaymentRoutes(paymentController: PaymentController): Route
     '/refunds',
     adminStaffMiddleware,
     validateRefundFilters,
-    asyncHandler(paymentController.listRefunds)
+    paymentController.listRefunds
   );
 
   // Get refund by ID
-  router.get('/refunds/:id', asyncHandler(paymentController.getRefund));
+  router.get('/refunds/:id', paymentController.getRefund);
 
   // Initiate refund (Admin/Staff only)
   router.post(
@@ -105,7 +96,7 @@ export function createPaymentRoutes(paymentController: PaymentController): Route
     adminStaffMiddleware,
     auditRefund,
     validateCreateRefund,
-    asyncHandler(paymentController.createRefund)
+    paymentController.createRefund
   );
 
   // Update refund (Admin/Staff only)
@@ -114,7 +105,7 @@ export function createPaymentRoutes(paymentController: PaymentController): Route
     adminStaffMiddleware,
     auditRefund,
     validateUpdateRefund,
-    asyncHandler(paymentController.updateRefund)
+    paymentController.updateRefund
   );
 
   // Process refund (Admin/Staff only - simplified)
@@ -123,7 +114,7 @@ export function createPaymentRoutes(paymentController: PaymentController): Route
     adminStaffMiddleware,
     auditRefund,
     validateRefundStatusUpdate,
-    asyncHandler(paymentController.processRefund)
+    paymentController.processRefund
   );
 
   return router;

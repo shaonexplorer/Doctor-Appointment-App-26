@@ -28,7 +28,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Separator } from '@/components/ui/separator';
-import { Toaster } from '@/components/ui/toast';
+import { Toaster, toast } from '@/components/ui/toast';
 
 const paymentStatuses = ['All statuses', 'PENDING', 'PAID', 'REFUNDED'] as const;
 const consultationTypes = ['All types', 'IN_PERSON', 'VIDEO', 'PHONE'] as const;
@@ -170,14 +170,23 @@ export function AdminPayments() {
 
   const handleUpdateStatus = async () => {
     if (!drawer) return;
+    const previousStatus = drawer.paymentStatus;
     try {
       await updatePaymentStatus.mutateAsync({
         id: drawer.id,
         paymentStatus: drawer.paymentStatus,
       });
-      setDrawerMode('details');
+      setDrawer(null);
+      toast.add({ title: 'Payment status updated', type: 'success' });
       void refetch();
     } catch (error) {
+      // Roll back the optimistically updated status so the UI matches the server
+      setDrawer((prev) => (prev ? { ...prev, paymentStatus: previousStatus } : null));
+      toast.add({
+        title: 'Failed to update payment status',
+        description: error instanceof Error ? error.message : 'Please try again.',
+        type: 'error',
+      });
       // Error handling is done by the mutation hook
       console.error('Failed to update payment status:', error);
     }

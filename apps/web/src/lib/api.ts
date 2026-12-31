@@ -4,6 +4,7 @@
  */
 
 import { env } from './env';
+import type { Payment, PaymentStatus } from '@doctor-appointment-app/shared';
 
 const API_BASE_URL = env.NEXT_PUBLIC_API_URL;
 
@@ -681,6 +682,7 @@ export interface AppointmentResponse {
   symptoms: string | null;
   notes: string | null;
   paymentStatus: string;
+  paymentId?: string;
   consultationType: string;
   createdAt: string;
   updatedAt: string;
@@ -1387,6 +1389,20 @@ export const prescriptionApi = {
       );
     }
     return response.blob();
+  },
+};
+
+// Payment API functions
+export const paymentApi = {
+  /**
+   * Update an appointment's payment status (Admin/Staff only)
+   * PATCH /api/payments/:id/status
+   */
+  updatePaymentStatus: async (id: string, status: PaymentStatus): Promise<Payment> => {
+    return apiRequest<Payment>(`/api/payments/${id}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    });
   },
 };
 

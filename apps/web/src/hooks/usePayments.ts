@@ -14,6 +14,7 @@ import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tansta
 import { PaymentStatus } from '@doctor-appointment-app/shared';
 import {
   appointmentApi,
+  paymentApi,
   type AppointmentFilters,
   type AppointmentResponse,
   type PaginatedAppointmentsResponse,
@@ -92,8 +93,7 @@ export function useUpdatePaymentStatus() {
 
   return useMutation({
     mutationFn: async (input: UpdatePaymentStatusInput) => {
-      // TODO: await paymentApi.updatePaymentStatus(input.id, input.paymentStatus);
-      return Promise.resolve(input);
+      return paymentApi.updatePaymentStatus(input.id, input.paymentStatus);
     },
     onSuccess: () => {
       // Invalidate payment lists to refresh the data
@@ -178,7 +178,9 @@ export function transformAppointmentToPaymentFormat(
   const clinic = appointment.doctorProfile?.clinic || 'Clinic not specified';
 
   return {
-    id: appointment.id,
+    // Use the payment record's own ID (appointments and payments have separate IDs).
+    // Falls back to the appointment ID if no payment record exists yet.
+    id: appointment.paymentId ?? appointment.id,
     appointmentId: appointment.id,
     patientId: appointment.patientId,
     patientName,

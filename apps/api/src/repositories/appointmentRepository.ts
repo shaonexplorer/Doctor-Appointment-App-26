@@ -256,6 +256,11 @@ export class AppointmentRepository {
             },
             orderBy: { createdAt: 'desc' },
           },
+          payment: {
+            select: {
+              id: true,
+            },
+          },
         },
         orderBy: sortBy ? this.buildOrderBy(sortBy, sortOrder || 'asc') : { createdAt: 'desc' },
       }),
@@ -279,6 +284,10 @@ export class AppointmentRepository {
                 fee: Number(doctorProfile.fee),
               }
             : null,
+          // Expose the payment record ID so the billing UI can update payment
+          // status via PATCH /api/payments/:id/status (payments have their own
+          // IDs separate from appointments).
+          paymentId: appt.payment?.id ?? null,
         };
       }),
       meta: {

@@ -239,7 +239,15 @@ export class PaymentService {
     externalTransactionId?: string,
     gatewayResponse?: Record<string, unknown>
   ): Promise<PaymentType> {
-    const payment = await this.paymentRepository.findById(id);
+    // Look up the payment by ID. If the caller passed an appointment ID (fallback
+    // when no payment record ID is available), resolve it via the appointment.
+    let payment = await this.paymentRepository.findById(id);
+    if (!payment) {
+      const paymentByAppt = await this.paymentRepository.findByAppointmentId(id);
+      if (paymentByAppt) {
+        payment = paymentByAppt;
+      }
+    }
     if (!payment) {
       throw new AppError('NOT_FOUND', 'Payment not found', 404);
     }
@@ -258,7 +266,7 @@ export class PaymentService {
       gatewayResponse,
     };
 
-    const updatedPayment = await this.paymentRepository.update(id, updateData);
+    const updatedPayment = await this.paymentRepository.update(payment.id, updateData);
 
     // Sync appointment payment status
     await this.syncAppointmentPaymentStatus(payment.appointmentId);
