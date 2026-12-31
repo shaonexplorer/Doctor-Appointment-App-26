@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { useMutation } from '@tanstack/react-query';
 import {
   CalendarDays,
   ChevronLeft,
@@ -15,7 +16,9 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Sheet, SheetContent } from '@/components/ui/sheet';
+import { toast } from '@/components/ui/toast';
 import { cn } from '@/lib/utils';
+import { appointmentApi } from '@/lib/api';
 import { useRouter } from 'next/navigation';
 import { format, startOfWeek, addDays, addWeeks, subWeeks } from 'date-fns';
 
@@ -114,6 +117,27 @@ export function StaffSchedule() {
     setNotice(message);
     setTimeout(() => setNotice(''), 3000);
   };
+
+  // Check-in mutation: marks the selected appointment as checked in via the backend,
+  // then refreshes today's appointments so the schedule reflects the new status.
+  const checkInMutation = useMutation({
+    mutationFn: (appointmentId: string) => appointmentApi.checkInPatient(appointmentId),
+    onSuccess: () => {
+      void refetchTodayAppointments();
+      void toast.add({
+        type: 'success',
+        title: 'Check-in successful',
+        description: 'Patient has been checked in successfully',
+      });
+    },
+    onError: (error: Error) => {
+      void toast.add({
+        type: 'error',
+        title: 'Check-in failed',
+        description: error.message || 'Failed to check in patient',
+      });
+    },
+  });
 
   const handleBookAppointment = () => {
     router.push('/staff/booking');
@@ -349,42 +373,47 @@ export function StaffSchedule() {
                 </tr>
               </thead>
               <tbody className="divide-border divide-y">
-                {filtered.map((event) => (
-                  <tr key={event.id} className="hover:bg-muted/20">
-                    <td className="px-5 py-4 font-semibold">
-                      <span className="inline-flex items-center gap-2">
-                        <Clock3 className="text-muted-foreground size-4" />
-                        {event.time}
-                      </span>
-                    </td>
-                    <td className="px-5 py-4">
-                      <span className="inline-flex items-center gap-2 font-semibold">
-                        <UserRound className="text-muted-foreground size-4" />
-                        {event.patient}
-                      </span>
-                    </td>
-                    <td className="text-muted-foreground px-5 py-4">{event.doctor}</td>
-                    <td className="px-5 py-4">
-                      <Badge
-                        variant={statusBadgeVariant[event.status]}
-                        className={event.statusClass.replace('border-', 'border')}
-                      >
-                        {event.status}
-                      </Badge>
-                    </td>
-                    <td className="px-5 py-4 text-right">
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => openDrawer(event)}
-                        aria-label={`More actions for ${event.patient}`}
-                        className="mobile-touch-target"
-                      >
-                        <MoreHorizontal className="size-4" />
-                      </Button>
-                    </td>
-                  </tr>
-                ))}
+                {filtered.map(
+                  (event) => (
+                    console.log(event),
+                    (
+                      <tr key={event.id} className="hover:bg-muted/20">
+                        <td className="px-5 py-4 font-semibold">
+                          <span className="inline-flex items-center gap-2">
+                            <Clock3 className="text-muted-foreground size-4" />
+                            {event.time}
+                          </span>
+                        </td>
+                        <td className="px-5 py-4">
+                          <span className="inline-flex items-center gap-2 font-semibold">
+                            <UserRound className="text-muted-foreground size-4" />
+                            {event.patient}
+                          </span>
+                        </td>
+                        <td className="text-muted-foreground px-5 py-4">{event.doctor}</td>
+                        <td className="px-5 py-4">
+                          <Badge
+                            variant={statusBadgeVariant[event.status]}
+                            className={event.statusClass.replace('border-', 'border')}
+                          >
+                            {event.rawStatus}
+                          </Badge>
+                        </td>
+                        <td className="px-5 py-4 text-right">
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => openDrawer(event)}
+                            aria-label={`More actions for ${event.patient}`}
+                            className="mobile-touch-target"
+                          >
+                            <MoreHorizontal className="size-4" />
+                          </Button>
+                        </td>
+                      </tr>
+                    )
+                  )
+                )}
               </tbody>
             </table>
           </div>
@@ -490,7 +519,7 @@ export function StaffSchedule() {
               <div className="space-y-2">
                 <p className="text-sm font-bold">Status</p>
                 <Badge variant={statusBadgeVariant[selectedEvent.status]}>
-                  {selectedEvent.status}
+                  {selectedEvent.rawStatus}
                 </Badge>
               </div>
 
@@ -498,12 +527,15 @@ export function StaffSchedule() {
                 <div className="flex w-full flex-wrap gap-2">
                   <Button
                     className="flex-1"
+                    disabled={checkInMutation.isPending || selectedEvent.rawStatus === 'CHECKED_IN'}
                     onClick={() => {
                       closeDrawer();
-                      handleAction(`Checked in ${selectedEvent.patient}`);
+                      if (selectedEvent) {
+                        checkInMutation.mutate(selectedEvent.id);
+                      }
                     }}
                   >
-                    Check in
+                    {checkInMutation.isPending ? 'Checking in…' : 'Check in'}
                   </Button>
                   <Button
                     variant="outline"
