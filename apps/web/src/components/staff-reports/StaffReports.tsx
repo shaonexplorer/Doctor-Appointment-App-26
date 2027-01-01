@@ -12,49 +12,37 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { CalendarDays, Download, FileBarChart, FileText, Printer, TrendingUp } from 'lucide-react';
+import {
+  CalendarDays,
+  Download,
+  FileBarChart,
+  FileText,
+  Printer,
+  TrendingDown,
+  TrendingUp,
+} from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useStaffReports, type RangeOption } from '@/hooks/useStaffReports';
 
-const volume = [
-  { name: 'Mon', appointments: 42, completed: 34 },
-  { name: 'Tue', appointments: 51, completed: 45 },
-  { name: 'Wed', appointments: 47, completed: 39 },
-  { name: 'Thu', appointments: 63, completed: 52 },
-  { name: 'Fri', appointments: 58, completed: 48 },
-  { name: 'Sat', appointments: 29, completed: 25 },
-];
+const rangeOptions = ['Today', 'This week', 'This month'] as const;
 
-const specialties = [
-  { name: 'Cardiology', value: 126 },
-  { name: 'Dermatology', value: 98 },
-  { name: 'Pediatrics', value: 84 },
-  { name: 'Neurology', value: 71 },
-  { name: 'Orthopedics', value: 62 },
-];
+function startOfDay(date: Date) {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate());
+}
 
-const reports = [
-  {
-    title: 'Daily appointment report',
-    description: 'Appointments, attendance, and payments for today',
-    date: 'Sep 21, 2026',
-    format: 'PDF',
-  },
-  {
-    title: 'Weekly operations summary',
-    description: 'Clinic performance and patient flow overview',
-    date: 'Sep 14–20, 2026',
-    format: 'CSV',
-  },
-  {
-    title: 'Payment collection report',
-    description: 'Paid, pending, and refunded transactions',
-    date: 'September 2026',
-    format: 'XLSX',
-  },
-];
+function endOfDay(date: Date) {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate(), 23, 59, 59, 999);
+}
 
-const rangeOptions = ['Today', 'This week', 'This month', 'Custom'] as const;
-type RangeOption = (typeof rangeOptions)[number];
+function addDays(date: Date, days: number) {
+  const result = new Date(date);
+  result.setDate(result.getDate() + days);
+  return result;
+}
+
+function formatRangeDate(date: Date) {
+  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
 
 export function StaffReports() {
   const [range, setRange] = useState<RangeOption>('This week');
@@ -64,6 +52,45 @@ export function StaffReports() {
     setNotice(message);
     window.setTimeout(() => setNotice(''), 2600);
   };
+
+  const { data: reportData, isLoading } = useStaffReports(range);
+  const stats = reportData?.stats;
+  const volume = reportData?.volume ?? [];
+  const specialties = reportData?.specialties ?? [];
+
+  const currency = (value: number) =>
+    new Intl.NumberFormat('en-US', {
+      style: 'currency',
+      currency: 'USD',
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 0,
+    }).format(value);
+
+  // Saved reports reflect the current period so the dates stay accurate
+  // instead of hardcoded demo values.
+  const today = startOfDay(new Date());
+  const weekStart = startOfDay(addDays(today, -today.getDay()));
+  const weekEnd = endOfDay(addDays(weekStart, 6));
+  const reports = [
+    {
+      title: 'Daily appointment report',
+      description: 'Appointments, attendance, and payments for today',
+      date: formatRangeDate(today),
+      format: 'PDF',
+    },
+    {
+      title: 'Weekly operations summary',
+      description: 'Clinic performance and patient flow overview',
+      date: `${formatRangeDate(weekStart)} – ${formatRangeDate(weekEnd)}`,
+      format: 'CSV',
+    },
+    {
+      title: 'Payment collection report',
+      description: 'Paid, pending, and refunded transactions',
+      date: today.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }),
+      format: 'XLSX',
+    },
+  ];
 
   return (
     <div className="mt-8 space-y-5" aria-label="Staff reports">
@@ -92,6 +119,7 @@ export function StaffReports() {
           <button
             onClick={() => notify('Report export started')}
             className="border-border hover:bg-secondary inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-bold transition-colors"
+            disabled={isLoading}
           >
             <Download className="size-3.5" aria-hidden="true" />
             Export
@@ -101,10 +129,30 @@ export function StaffReports() {
 
       {/* Metric Cards */}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Metric label="Total appointments" value="290" trend="+12.4%" />
-        <Metric label="Completed visits" value="243" trend="+8.7%" />
-        <Metric label="No-show rate" value="4.8%" trend="-1.2%" />
-        <Metric label="Collected payments" value="$18,640" trend="+15.2%" />
+        <Metric
+          label="Total appointments"
+          value={stats?.totalAppointments ?? '—'}
+          trend={stats?.totalAppointmentsTrend ?? null}
+          trendBetter
+        />
+        <Metric
+          label="Completed visits"
+          value={stats?.completedAppointments ?? '—'}
+          trend={stats?.completedAppointmentsTrend ?? null}
+          trendBetter
+        />
+        <Metric
+          label="No-show rate"
+          value={stats ? `${stats.noShowRate.toFixed(1)}%` : '—'}
+          trend={stats?.noShowRateTrend ?? null}
+          trendBetter={false}
+        />
+        <Metric
+          label="Collected payments"
+          value={stats ? currency(stats.collectedPayments) : '—'}
+          trend={stats?.collectedPaymentsTrend ?? null}
+          trendBetter
+        />
       </div>
 
       {/* Charts */}
@@ -171,6 +219,7 @@ export function StaffReports() {
           <button
             onClick={() => notify('Report builder opened')}
             className="bg-primary text-primary-foreground hover:bg-primary/90 inline-flex items-center gap-2 self-start rounded-xl px-4 py-2.5 text-xs font-bold transition-colors"
+            disabled={isLoading}
           >
             <FileBarChart className="size-4" aria-hidden="true" />
             Create report
@@ -233,19 +282,37 @@ export function StaffReports() {
 
 interface MetricProps {
   label: string;
-  value: string;
-  trend: string;
+  value: string | number;
+  trend: string | null;
+  trendBetter: boolean; // whether a higher value is a positive outcome
 }
 
-function Metric({ label, value, trend }: MetricProps) {
+function Metric({ label, value, trend, trendBetter = true }: MetricProps) {
+  const sign = trend ? (trend.startsWith('-') ? 'down' : 'up') : null;
+  const hasTrend = sign !== null;
+  const favorable = hasTrend ? (trendBetter ? sign === 'up' : sign === 'down') : null;
+
   return (
     <div className="border-border bg-card rounded-2xl border p-4 shadow-sm">
       <p className="text-muted-foreground text-xs">{label}</p>
       <p className="mt-2 text-2xl font-black tracking-tight tabular-nums">{value}</p>
-      <p className="text-success mt-2 inline-flex items-center gap-1 text-[11px] font-bold">
-        <TrendingUp className="size-3" aria-hidden="true" />
-        {trend} vs prior
-      </p>
+      {hasTrend ? (
+        <p
+          className={cn(
+            'mt-2 inline-flex items-center gap-1 text-[11px] font-bold',
+            favorable ? 'text-success' : 'text-destructive'
+          )}
+        >
+          {sign === 'up' ? (
+            <TrendingUp className="size-3" aria-hidden="true" />
+          ) : (
+            <TrendingDown className="size-3" aria-hidden="true" />
+          )}
+          {trend} vs prior
+        </p>
+      ) : (
+        <p className="text-muted-foreground mt-2 text-[11px]">No prior data</p>
+      )}
     </div>
   );
 }
