@@ -4,7 +4,6 @@ import { useState, type ReactNode, useEffect } from 'react';
 import * as React from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import { cn } from '@/lib/utils';
-import { GlobalSearch } from '@/components/global-search';
 import {
   Bell,
   CalendarDays,
@@ -184,7 +183,7 @@ export function StaffPortalShell({ children, active, className }: StaffPortalShe
             </div>
           </div>
           <div className="flex items-center gap-2 sm:gap-4">
-            <GlobalSearch role="staff" onNavigate={handleNavigate} />
+            {/* <GlobalSearch role="staff" onNavigate={handleNavigate} /> */}
             <button
               onClick={() => handleNavigate('Notifications')}
               className="text-muted-foreground hover:bg-secondary relative rounded-xl p-2.5"

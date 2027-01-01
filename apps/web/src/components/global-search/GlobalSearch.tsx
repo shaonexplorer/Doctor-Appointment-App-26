@@ -1,142 +1,61 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CalendarDays, Clock3, FileText, Search, Stethoscope, UsersRound, X } from 'lucide-react';
+import { useGlobalSearch } from '@/hooks/useGlobalSearch';
+import type { SearchHit, SearchRole } from '@/hooks/useGlobalSearch';
 
-type Role = 'patient' | 'doctor' | 'staff' | 'admin';
-type Result = {
-  title: string;
-  detail: string;
-  category: string;
-  icon: typeof UsersRound;
-  destination: string;
+type CategoryKey = 'Doctors' | 'Patients' | 'Appointments' | 'Prescriptions' | 'Users' | 'Clinics';
+
+const CATEGORY_ICONS: Record<CategoryKey, typeof UsersRound> = {
+  Doctors: Stethoscope,
+  Patients: UsersRound,
+  Appointments: CalendarDays,
+  Prescriptions: FileText,
+  Users: UsersRound,
+  Clinics: FileText,
 };
 
-const roleResults: Record<Role, Result[]> = {
-  patient: [
-    {
-      title: 'Dr. Michael Chen',
-      detail: 'Cardiology · Video visits available',
-      category: 'Doctors',
-      icon: Stethoscope,
-      destination: 'Find Doctors',
-    },
-    {
-      title: 'Appointment with Dr. Chen',
-      detail: 'Thursday, Sep 24 · 10:30 AM',
-      category: 'Appointments',
-      icon: CalendarDays,
-      destination: 'Appointments',
-    },
-    {
-      title: 'Atorvastatin 20mg',
-      detail: 'Active prescription · Refill due Oct 12',
-      category: 'Prescriptions',
-      icon: FileText,
-      destination: 'Prescriptions',
-    },
-    {
-      title: 'Blood panel results',
-      detail: 'Added Sep 18, 2026',
-      category: 'Medical records',
-      icon: FileText,
-      destination: 'Medical Records',
-    },
-  ],
-  doctor: [
-    {
-      title: 'Sarah Johnson',
-      detail: 'PAT-10482 · Cardiology follow-up',
-      category: 'Patients',
-      icon: UsersRound,
-      destination: 'Patients',
-    },
-    {
-      title: "Today's appointment queue",
-      detail: '12 appointments · 3 waiting',
-      category: 'Appointments',
-      icon: CalendarDays,
-      destination: 'Appointments',
-    },
-    {
-      title: 'Prescription history',
-      detail: 'Recent medications and issued prescriptions',
-      category: 'Prescriptions',
-      icon: FileText,
-      destination: 'Prescriptions',
-    },
-  ],
-  staff: [
-    {
-      title: 'Sarah Johnson',
-      detail: 'PAT-10482 · Checked in today',
-      category: 'Patients',
-      icon: UsersRound,
-      destination: 'Patients',
-    },
-    {
-      title: 'Dr. Michael Anderson',
-      detail: 'Cardiology · Room 204',
-      category: 'Doctors',
-      icon: Stethoscope,
-      destination: 'Doctors',
-    },
-    {
-      title: 'APT-2026-004821',
-      detail: 'Today · 10:30 AM · Paid',
-      category: 'Appointments',
-      icon: CalendarDays,
-      destination: 'Appointments',
-    },
-    {
-      title: 'Payment #PAY-88421',
-      detail: '$120.00 · Paid today',
-      category: 'Payments',
-      icon: FileText,
-      destination: 'Billing',
-    },
-  ],
-  admin: [
-    {
-      title: 'Sarah Johnson',
-      detail: 'Patient · Active · PAT-10482',
-      category: 'Users',
-      icon: UsersRound,
-      destination: 'Users',
-    },
-    {
-      title: 'Dr. Michael Anderson',
-      detail: 'Cardiologist · Approved',
-      category: 'Doctors',
-      icon: Stethoscope,
-      destination: 'Doctors',
-    },
-    {
-      title: 'September appointment volume',
-      detail: '328 appointments today',
-      category: 'Appointments',
-      icon: CalendarDays,
-      destination: 'Appointments',
-    },
-    {
-      title: 'MediBook Central Clinic',
-      detail: '12 departments · Active',
-      category: 'Clinics',
-      icon: FileText,
-      destination: 'Clinics',
-    },
-    {
-      title: 'Cardiology',
-      detail: '24 doctors · 1,284 appointments',
-      category: 'Departments',
-      icon: FileText,
-      destination: 'Departments',
-    },
-  ],
+// Result sections are ordered per role; clicking a hit navigates to its destination label.
+const CATEGORY_ORDER: Record<SearchRole, CategoryKey[]> = {
+  patient: ['Doctors', 'Appointments', 'Prescriptions'],
+  doctor: ['Patients', 'Appointments', 'Prescriptions'],
+  staff: ['Patients', 'Doctors', 'Appointments'],
+  admin: ['Users', 'Doctors', 'Appointments', 'Clinics'],
 };
+
+const PLACEHOLDER_BY_ROLE: Record<SearchRole, string> = {
+  patient: 'Search doctors, appointments, prescriptions...',
+  doctor: 'Search patients, appointments, prescriptions...',
+  staff: 'Search patients, doctors, appointments...',
+  admin: 'Search users, doctors, appointments, clinics...',
+};
+
+const RECENT_STORAGE_KEY = 'global-search-recent';
+
+function loadRecent(): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(RECENT_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((item) => typeof item === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveRecent(recent: string[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(RECENT_STORAGE_KEY, JSON.stringify(recent.slice(0, 5)));
+  } catch {
+    // localStorage unavailable — recent searches are ephemeral only
+  }
+}
 
 export interface GlobalSearchProps {
-  role?: Role;
+  role?: SearchRole;
   onNavigate?: (destination: string) => void;
   className?: string;
 }
@@ -144,14 +63,33 @@ export interface GlobalSearchProps {
 export function GlobalSearch({ role = 'doctor', onNavigate, className }: GlobalSearchProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
-  const [recent, setRecent] = useState(['Sarah Johnson', "Today's appointment queue"]);
-  const results = useMemo(
-    () =>
-      roleResults[role].filter((item) =>
-        `${item.title} ${item.detail} ${item.category}`.toLowerCase().includes(query.toLowerCase())
-      ),
-    [role, query]
-  );
+  const [debouncedQuery, setDebouncedQuery] = useState('');
+  const [recent, setRecent] = useState<string[]>(loadRecent);
+  const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Persist recent searches to localStorage whenever they change
+  useEffect(() => {
+    saveRecent(recent);
+  }, [recent]);
+
+  // Debounce the search query so we don't hit the API on every keystroke
+  useEffect(() => {
+    if (debounceTimer.current) clearTimeout(debounceTimer.current);
+    debounceTimer.current = setTimeout(() => setDebouncedQuery(query), 300);
+    return () => {
+      if (debounceTimer.current) clearTimeout(debounceTimer.current);
+    };
+  }, [query]);
+
+  const {
+    data: hits = [],
+    isLoading,
+    error,
+  } = useGlobalSearch({
+    query: debouncedQuery,
+    role,
+  });
+
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
@@ -163,14 +101,32 @@ export function GlobalSearch({ role = 'doctor', onNavigate, className }: GlobalS
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
   }, []);
-  const select = (result: Result) => {
-    setRecent((items) =>
-      [result.title, ...items.filter((item) => item !== result.title)].slice(0, 3)
-    );
-    setOpen(false);
+
+  const resultsByCategory = useMemo(() => {
+    return CATEGORY_ORDER[role].map((category) => ({
+      category,
+      items: hits.filter((hit) => hit.category === category),
+    }));
+  }, [hits, role]);
+
+  const select = useCallback(
+    (hit: SearchHit) => {
+      setRecent((items) => [hit.title, ...items.filter((item) => item !== hit.title)].slice(0, 5));
+      setOpen(false);
+      setQuery('');
+      setDebouncedQuery('');
+      onNavigate?.(hit.destination);
+    },
+    [onNavigate]
+  );
+
+  const clearSearch = useCallback(() => {
     setQuery('');
-    onNavigate?.(result.destination);
-  };
+    setDebouncedQuery('');
+  }, []);
+
+  const hasError = Boolean(error) && hits.length === 0;
+
   return (
     <>
       <button
@@ -202,26 +158,32 @@ export function GlobalSearch({ role = 'doctor', onNavigate, className }: GlobalS
                 autoFocus
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder={
-                  role === 'patient'
-                    ? 'Search doctors, appointments, records...'
-                    : 'Search patients, appointments, prescriptions...'
-                }
+                placeholder={PLACEHOLDER_BY_ROLE[role]}
                 className="h-14 flex-1 bg-transparent text-sm outline-none"
               />
-              <kbd className="border-border text-muted-foreground hidden rounded border px-2 py-1 text-[10px] sm:block">
-                ESC
-              </kbd>
-              <button
+              {query.length > 0 ? (
+                <button
+                  onClick={clearSearch}
+                  aria-label="Clear search"
+                  className="hover:bg-secondary rounded-lg p-2"
+                >
+                  <X className="size-4" />
+                </button>
+              ) : (
+                <kbd className="border-border text-muted-foreground hidden rounded border px-2 py-1 text-[10px] sm:block">
+                  ESC
+                </kbd>
+              )}
+              {/* <button
                 onClick={() => setOpen(false)}
                 aria-label="Close search"
                 className="hover:bg-secondary rounded-lg p-2"
               >
                 <X className="size-4" />
-              </button>
+              </button> */}
             </div>
             <div className="max-h-[65vh] overflow-y-auto p-3">
-              {!query && (
+              {!query && recent.length > 0 && (
                 <div className="mb-4">
                   <p className="text-muted-foreground px-2 pb-2 text-[10px] font-bold tracking-wider uppercase">
                     Recent searches
@@ -238,45 +200,65 @@ export function GlobalSearch({ role = 'doctor', onNavigate, className }: GlobalS
                   ))}
                 </div>
               )}
-              {query && results.length === 0 ? (
+              {!query && recent.length === 0 && (
+                <p className="text-muted-foreground text-center text-sm">
+                  Type above to search your portal. Press{' '}
+                  <kbd className="border-border rounded border px-1">⌘K</kbd> anytime to open.
+                </p>
+              )}
+              {query && isLoading && hits.length === 0 && (
+                <div className="py-12 text-center">
+                  <Search className="text-muted-foreground/50 mx-auto size-8 animate-pulse" />
+                  <p className="mt-3 font-bold">Searching…</p>
+                </div>
+              )}
+              {query && hasError && (
+                <div className="border-destructive/20 bg-destructive/5 rounded-2xl border p-6 py-12 text-center">
+                  <Search className="text-destructive/50 mx-auto size-8" aria-hidden="true" />
+                  <p className="text-destructive mt-3 font-bold">Search failed</p>
+                  <p className="text-muted-foreground mt-1 text-xs">Try again in a moment.</p>
+                </div>
+              )}
+              {query && !isLoading && hits.length === 0 && !hasError && (
                 <div className="py-12 text-center">
                   <Search className="text-muted-foreground/50 mx-auto size-8" />
                   <p className="mt-3 font-bold">No results found</p>
                   <p className="text-muted-foreground mt-1 text-xs">
-                    Try a patient name, appointment ID, or category.
+                    Try a patient name, doctor name, appointment ID, or category.
                   </p>
                 </div>
-              ) : (
+              )}
+              {query && !isLoading && hits.length > 0 && (
                 <div className="space-y-4">
-                  {Array.from(new Set(results.map((item) => item.category))).map((category) => (
-                    <section key={category}>
-                      <p className="text-muted-foreground px-2 pb-2 text-[10px] font-bold tracking-wider uppercase">
-                        {category}
-                      </p>
-                      {results
-                        .filter((item) => item.category === category)
-                        .map((result) => {
-                          const Icon = result.icon;
+                  {resultsByCategory
+                    .filter(({ items }) => items.length > 0)
+                    .map(({ category, items }) => (
+                      <section key={category}>
+                        <p className="text-muted-foreground px-2 pb-2 text-[10px] font-bold tracking-wider uppercase">
+                          {category}
+                        </p>
+                        {items.map((hit) => {
+                          const Icon = CATEGORY_ICONS[hit.category as CategoryKey];
                           return (
                             <button
-                              key={result.title}
-                              onClick={() => select(result)}
+                              key={hit.id}
+                              onClick={() => select(hit)}
                               className="hover:bg-secondary flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left"
                             >
                               <div className="bg-secondary text-primary grid size-9 shrink-0 place-items-center rounded-lg">
                                 <Icon className="size-4" />
                               </div>
                               <div className="min-w-0">
-                                <p className="truncate text-sm font-bold">{result.title}</p>
+                                <p className="truncate text-sm font-bold">{hit.title}</p>
                                 <p className="text-muted-foreground truncate text-xs">
-                                  {result.detail}
+                                  {hit.detail}
                                 </p>
                               </div>
                             </button>
                           );
                         })}
-                    </section>
-                  ))}
+                      </section>
+                    ))}
                 </div>
               )}
               {!query && (
