@@ -1,12 +1,18 @@
 'use client';
 
+import { useCallback, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { CalendarDays, ClipboardCheck, CreditCard, Stethoscope, Users } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
+import { toast } from '@/components/ui/toast';
+import { CheckInDialog } from '@/components/staff-checkin/CheckInDialog';
+import { appointmentApi } from '@/lib/api';
 import {
   useStaffDashboard,
+  staffScheduleKeys,
   type StaffDashboardMetrics,
   type StaffDashboardQueueItem,
 } from '@/hooks/useStaffSchedule';
@@ -38,6 +44,74 @@ export function StaffDashboard() {
       router.push(route);
     }
   };
+
+  // Only appointments awaiting check-in are eligible (maps to backend SCHEDULED/CONFIRMED)
+  const CHECKIN_ELIGIBLE_STATUSES = ['Confirmed'];
+  const isCheckinEligible = (status: string) => CHECKIN_ELIGIBLE_STATUSES.includes(status);
+
+  const queryClient = useQueryClient();
+
+  // Track which appointments are currently being checked in (drives button loading/disabled state)
+  const [checkingIn, setCheckingIn] = useState<Set<string>>(new Set());
+  // Confirmation dialog state for the check-in flow
+  const [checkInDialog, setCheckInDialog] = useState<{
+    open: boolean;
+    appointmentId: string | null;
+  }>({ open: false, appointmentId: null });
+
+  // Check-in mutation: PATCH /api/appointments/doctor/:id/check-in
+  const checkInMutation = useMutation({
+    mutationFn: ({
+      appointmentId,
+      paymentStatus,
+      notes,
+    }: {
+      appointmentId: string;
+      paymentStatus: 'PENDING' | 'PAID';
+      notes?: string;
+    }) => appointmentApi.checkInPatient(appointmentId, notes, paymentStatus),
+    onMutate: ({ appointmentId }) => {
+      setCheckingIn((prev) => new Set([...prev, appointmentId]));
+    },
+    onSuccess: () => {
+      // Refresh dashboard data so the queue reflects the new check-in status
+      void queryClient.invalidateQueries({ queryKey: staffScheduleKeys.all });
+      void toast.add({
+        type: 'success',
+        title: 'Check-in successful',
+        description: 'Patient has been checked in successfully',
+      });
+    },
+    onError: (error: Error) => {
+      void toast.add({
+        type: 'error',
+        title: 'Check-in failed',
+        description: error.message || 'Failed to check in patient',
+      });
+    },
+    // Always remove the appointment from the checking-in set once the mutation settles
+    onSettled: (_data, _error, { appointmentId }) => {
+      setCheckingIn((prev) => {
+        const next = new Set(prev);
+        next.delete(appointmentId);
+        return next;
+      });
+    },
+  });
+
+  // Open the check-in confirmation dialog for an eligible appointment
+  const handleCheckIn = useCallback((appointmentId: string) => {
+    setCheckInDialog({ open: true, appointmentId });
+  }, []);
+
+  // Confirm check-in from the dialog: fire the mutation and close the dialog
+  const handleConfirmCheckIn = useCallback(
+    (appointmentId: string, paymentStatus: 'PENDING' | 'PAID', notes?: string) => {
+      setCheckInDialog({ open: false, appointmentId: null });
+      checkInMutation.mutate({ appointmentId, paymentStatus, notes });
+    },
+    []
+  );
 
   // Skeleton loading state
   if (isLoading) {
@@ -100,6 +174,11 @@ export function StaffDashboard() {
 
   const safeQueue: StaffDashboardQueueItem[] = queue ?? [];
 
+  // The appointment currently being checked in (for the confirmation dialog)
+  const checkInAppointment = checkInDialog.appointmentId
+    ? safeQueue.find((q) => q.id === checkInDialog.appointmentId)
+    : undefined;
+
   return (
     <div className="mt-8 flex flex-col gap-5">
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
@@ -154,7 +233,12 @@ export function StaffDashboard() {
             </thead>
             <tbody className="divide-border divide-y">
               {safeQueue.map((row) => (
-                <QueueRow key={row.id} row={row} onAction={handleAction} />
+                <QueueRow
+                  key={row.id}
+                  row={row}
+                  onAction={handleCheckIn}
+                  disabled={!isCheckinEligible(row.status) || checkingIn.has(row.id)}
+                />
               ))}
             </tbody>
           </table>
@@ -196,7 +280,8 @@ export function StaffDashboard() {
               <Button
                 variant="outline"
                 className="mt-3 w-full"
-                onClick={() => handleAction(`${row.patient} checked in`)}
+                disabled={!isCheckinEligible(row.status) || checkingIn.has(row.id)}
+                onClick={() => handleCheckIn(row.id)}
               >
                 {row.status === 'Checked In' ? 'Open patient' : 'Check in patient'}
               </Button>
@@ -224,6 +309,26 @@ export function StaffDashboard() {
           <Action label="Collect payment" icon={CreditCard} onClick={handleAction} />
         </div>
       </section>
+
+      {/* Confirm patient check-in dialog */}
+      {checkInDialog.open && checkInAppointment && (
+        <CheckInDialog
+          open={checkInDialog.open}
+          onOpenChange={(open) =>
+            setCheckInDialog({ open, appointmentId: checkInDialog.appointmentId })
+          }
+          appointment={{
+            id: checkInAppointment.id,
+            patientName: checkInAppointment.patient,
+            doctor: checkInAppointment.doctor,
+            time: checkInAppointment.time,
+            status: checkInAppointment.status,
+            payment: checkInAppointment.payment,
+          }}
+          onConfirm={handleConfirmCheckIn}
+          checkingIn={checkInMutation.isPending && checkingIn.has(checkInDialog.appointmentId!)}
+        />
+      )}
     </div>
   );
 }
@@ -242,9 +347,11 @@ function Metric({ label, value, tone }: { label: string; value: string; tone: st
 function QueueRow({
   row,
   onAction,
+  disabled = false,
 }: {
   row: StaffDashboardQueueItem;
-  onAction: (text: string) => void;
+  onAction: (appointmentId: string) => void;
+  disabled?: boolean;
 }) {
   return (
     <tr className="hover:bg-secondary/30">
@@ -264,7 +371,7 @@ function QueueRow({
       <td className="px-6 py-4 text-xs font-semibold">{row.payment}</td>
       <td className="text-muted-foreground px-6 py-4 text-xs">{row.checkIn}</td>
       <td className="px-6 py-4">
-        <Button variant="outline" size="xs" onClick={() => onAction(`${row.patient} checked in`)}>
+        <Button variant="outline" size="xs" disabled={disabled} onClick={() => onAction(row.id)}>
           {row.status === 'Checked In' ? 'Open' : 'Check in'}
         </Button>
       </td>
