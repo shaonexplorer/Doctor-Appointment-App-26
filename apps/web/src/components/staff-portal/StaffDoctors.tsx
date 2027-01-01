@@ -30,6 +30,7 @@ import { Sheet, SheetContent } from '@/components/ui/sheet';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import { env } from '@/lib/env';
+import { useRouter } from 'next/navigation';
 import { SPECIALTIES, DESIGNATIONS, CLINICS } from '@doctor-appointment-app/shared';
 import { DataTable } from './data-table';
 import { type DataTableFeatures } from './data-table-features';
@@ -206,6 +207,13 @@ export function StaffDoctors() {
   const action = (message: string) => {
     setNotice(message);
     window.setTimeout(() => setNotice(''), 2600);
+  };
+
+  const router = useRouter();
+
+  const handleViewSchedule = () => {
+    closeDrawer();
+    router.push('/staff/schedule');
   };
 
   const openDrawer = (doctor: Doctor) => {
@@ -514,7 +522,12 @@ export function StaffDoctors() {
       <Sheet open={!!selected} onOpenChange={(open) => !open && closeDrawer()}>
         <SheetContent side="right" className="w-full max-w-md">
           {selected && (
-            <DoctorProfileDrawer doctor={selected} onClose={closeDrawer} onAction={action} />
+            <DoctorProfileDrawer
+              doctor={selected}
+              onClose={closeDrawer}
+              onAction={action}
+              onViewSchedule={handleViewSchedule}
+            />
           )}
         </SheetContent>
       </Sheet>
@@ -833,10 +846,12 @@ function DoctorProfileDrawer({
   doctor,
   onClose: _onClose,
   onAction,
+  onViewSchedule,
 }: {
   doctor: Doctor;
-  _onClose: () => void;
+  onClose: () => void;
   onAction: (message: string) => void;
+  onViewSchedule: () => void;
 }) {
   return (
     <div className="mt-4 flex h-screen flex-col space-y-6 px-4 pb-4 sm:px-6 sm:pb-6">
@@ -872,7 +887,8 @@ function DoctorProfileDrawer({
       <div className="flex gap-3">
         <Button
           className="flex flex-1 items-center justify-start gap-2"
-          onClick={() => onAction(`Schedule opened for ${doctor.name}`)}
+          onClick={onViewSchedule}
+          aria-label={`View schedule for ${doctor.name}`}
         >
           <CalendarDays className="size-4" />
           View schedule
