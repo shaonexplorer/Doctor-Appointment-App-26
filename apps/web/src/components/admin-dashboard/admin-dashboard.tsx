@@ -84,47 +84,7 @@ import { AdminStaff } from '@/components/admin-staff';
 import { AdminAppointments } from '@/components/admin-appointments';
 import AdminPayments from '../admin-payments';
 import { AdminReports } from '@/components/admin-reports';
-
-const growth = [
-  { name: 'Apr', users: 820 },
-  { name: 'May', users: 980 },
-  { name: 'Jun', users: 1180 },
-  { name: 'Jul', users: 1410 },
-  { name: 'Aug', users: 1720 },
-  { name: 'Sep', users: 2080 },
-];
-
-const status = [
-  { name: 'Scheduled', value: 42, color: 'var(--primary)' },
-  { name: 'Completed', value: 34, color: 'var(--secondary)' },
-  { name: 'Cancelled', value: 15, color: 'var(--destructive)' },
-  { name: 'No-show', value: 9, color: 'var(--tertiary)' },
-];
-
-const specialties = [
-  { name: 'Cardiology', value: 420 },
-  { name: 'Dermatology', value: 350 },
-  { name: 'Pediatrics', value: 290 },
-  { name: 'Neurology', value: 240 },
-  { name: 'Orthopedics', value: 180 },
-];
-
-const revenue = [
-  { name: 'Apr', revenue: 78 },
-  { name: 'May', revenue: 92 },
-  { name: 'Jun', revenue: 106 },
-  { name: 'Jul', revenue: 124 },
-  { name: 'Aug', revenue: 138 },
-  { name: 'Sep', revenue: 156 },
-];
-
-const utilization = [
-  { name: 'Cardiology', value: 88 },
-  { name: 'Dermatology', value: 82 },
-  { name: 'Pediatrics', value: 76 },
-  { name: 'Neurology', value: 71 },
-  { name: 'Orthopedics', value: 64 },
-];
+import { useAdminDashboard, type AdminDashboardData } from '@/hooks/useAdminDashboard';
 
 const nav = [
   ['Dashboard', LayoutDashboard],
@@ -147,6 +107,14 @@ export function AdminDashboard() {
   const [_notice, setNotice] = useState('');
   const { user } = useAuth();
   const [formattedDate, setFormattedDate] = useState('');
+
+  const {
+    data: dashboardData,
+    isPending: dashboardLoading,
+    isError: dashboardError,
+    error: dashboardErrorObj,
+    refetch: refetchDashboard,
+  } = useAdminDashboard();
 
   useEffect(() => {
     const dateStr = new Intl.DateTimeFormat('en-US', {
@@ -313,7 +281,11 @@ export function AdminDashboard() {
             </button>
           </div>
           {active === 'Dashboard' ? (
-            <Dashboard />
+            dashboardError ? (
+              <DashboardError error={dashboardErrorObj} onRetry={refetchDashboard} />
+            ) : (
+              <Dashboard data={dashboardData ?? null} isLoading={dashboardLoading} />
+            )
           ) : active === 'Users' ? (
             <AdminUsers />
           ) : active === 'Doctors' ? (
@@ -461,49 +433,107 @@ function Feed({
   );
 }
 
-function Dashboard() {
+const EMPTY_DASHBOARD_DATA: AdminDashboardData = {
+  stats: {
+    totalUsers: 0,
+    activeDoctors: 0,
+    registeredPatients: 0,
+    todaysAppointments: 0,
+    monthlyRevenue: 0,
+    completionRate: 0,
+  },
+  trends: {
+    totalUsers: '',
+    activeDoctors: '',
+    registeredPatients: '',
+    todaysAppointments: '',
+    monthlyRevenue: '',
+    completionRate: '',
+  },
+  growth: [],
+  status: [],
+  specialties: [],
+  revenue: [],
+  utilization: [],
+  recentActivity: [],
+  operationalAlerts: [],
+};
+
+function DashboardError({ error, onRetry }: { error: unknown; onRetry: () => void }) {
+  return (
+    <div className="mt-8 flex flex-col gap-5">
+      <div className="border-border bg-card rounded-2xl border p-12 text-center shadow-sm">
+        <AlertTriangle className="text-destructive mx-auto size-8" />
+        <h2 className="text-destructive mt-4 font-bold">Failed to load dashboard</h2>
+        <p className="mt-2 text-sm text-slate-500">
+          {error instanceof Error ? error.message : 'Could not load admin dashboard data.'}
+        </p>
+        <button
+          onClick={onRetry}
+          className="bg-primary mt-6 rounded-xl px-4 py-2.5 text-xs font-bold text-white hover:opacity-90"
+        >
+          Retry
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function DashboardContent({ data }: { data: AdminDashboardData }) {
+  const {
+    stats,
+    trends,
+    growth,
+    status: statusChart,
+    specialties,
+    revenue,
+    utilization,
+    recentActivity,
+    operationalAlerts,
+  } = data;
+
   return (
     <div className="mt-8 flex flex-col gap-5">
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-6">
         <Card
           title="Total users"
-          value="12,480"
-          trend="+12.8% vs last month"
+          value={stats.totalUsers.toLocaleString()}
+          trend={trends.totalUsers}
           icon={Users}
           tone="bg-primary/10 text-primary"
         />
         <Card
           title="Active doctors"
-          value="486"
-          trend="+4.2% vs last month"
+          value={stats.activeDoctors.toLocaleString()}
+          trend={trends.activeDoctors}
           icon={Stethoscope}
           tone="bg-primary/10 text-primary"
         />
         <Card
           title="Registered patients"
-          value="10,842"
-          trend="+15.6% vs last month"
+          value={stats.registeredPatients.toLocaleString()}
+          trend={trends.registeredPatients}
           icon={UserRound}
           tone="bg-primary/10 text-primary"
         />
         <Card
           title="Today's appointments"
-          value="328"
-          trend="+8.4% vs yesterday"
+          value={stats.todaysAppointments.toLocaleString()}
+          trend={trends.todaysAppointments}
           icon={CalendarDays}
           tone="bg-primary/10 text-primary"
         />
         <Card
           title="Monthly revenue"
-          value="$284.6K"
-          trend="+18.2% vs last month"
+          value={`$${(stats.monthlyRevenue / 1000).toFixed(1)}K`}
+          trend={trends.monthlyRevenue}
           icon={CreditCard}
-          tone="bg-primary/10 text-primary"
+          tone="bg-secondary/10 text-secondary"
         />
         <Card
           title="Completion rate"
-          value="91.4%"
-          trend="+2.1% vs last month"
+          value={`${stats.completionRate}%`}
+          trend={trends.completionRate}
           icon={Activity}
           tone="bg-primary/10 text-primary"
         />
@@ -540,13 +570,13 @@ function Dashboard() {
             <ResponsiveContainer width="55%" height={220}>
               <PieChart>
                 <Pie
-                  data={status}
+                  data={statusChart}
                   dataKey="value"
                   innerRadius={58}
                   outerRadius={82}
                   paddingAngle={3}
                 >
-                  {status.map((entry) => (
+                  {statusChart.map((entry) => (
                     <Cell key={entry.name} fill={entry.color} />
                   ))}
                 </Pie>
@@ -554,7 +584,7 @@ function Dashboard() {
               </PieChart>
             </ResponsiveContainer>
             <div className="space-y-3">
-              {status.map((item) => (
+              {statusChart.map((item) => (
                 <div key={item.name} className="flex items-center gap-2 text-xs">
                   <span className="size-2.5 rounded-full" style={{ background: item.color }} />
                   <span className="text-slate-500">{item.name}</span>
@@ -633,38 +663,74 @@ function Dashboard() {
                 tickLine={false}
                 tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }}
               />
-              <Bar dataKey="value" fill="var(--success)" radius={[6, 6, 0, 0]} barSize={28} />
+              <Bar dataKey="value" fill="var(--secondary)" radius={[6, 6, 0, 0]} barSize={28} />
             </BarChart>
           </ResponsiveContainer>
         </ChartBox>
         <div className="grid gap-5 sm:grid-cols-2">
-          <Feed
-            title="Recent activity"
-            items={[
-              'Dr. Carter added 4 appointment slots',
-              'Payment #PMT-0482 was refunded',
-              'New clinic: Northside Health added',
-              'Dr. Patel updated availability for next week',
-              'System maintenance completed successfully',
-              'New patient: John Doe registered',
-              'Dr. Smith completed 12 appointments today',
-            ]}
-            icon={Activity}
+          <Feed title="Recent activity" items={recentActivity} icon={Activity} />
+          <Feed title="Operational alerts" items={operationalAlerts} icon={AlertTriangle} warning />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Dashboard({ data, isLoading }: { data: AdminDashboardData | null; isLoading: boolean }) {
+  if (isLoading && !data) {
+    return <DashboardSkeleton />;
+  }
+  return <DashboardContent data={data ?? EMPTY_DASHBOARD_DATA} />;
+}
+
+function DashboardSkeleton() {
+  return (
+    <div className="mt-8 flex flex-col gap-5">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-6">
+        {[1, 2, 3, 4, 5, 6].map((i) => (
+          <Card
+            key={i}
+            title="Loading"
+            value="—"
+            trend=""
+            icon={Users}
+            tone="bg-primary/10 text-primary"
           />
-          <Feed
-            title="Operational alerts"
-            items={[
-              '7 pending payment reviews',
-              '2 doctors have low availability',
-              'System backup completed',
-              '3 clinics require license renewal',
-              '1 doctor has submitted a leave request',
-              'New clinic: Southside Health added',
-              'Dr. Johnson updated their profile',
-            ]}
-            icon={AlertTriangle}
-            warning
-          />
+        ))}
+      </div>
+      <div className="grid gap-5 lg:grid-cols-2">
+        <ChartBox title="User growth" subtitle="Total registered users over the last six months">
+          <div className="text-muted-foreground flex h-[250px] items-center justify-center text-sm">
+            Loading user growth…
+          </div>
+        </ChartBox>
+        <ChartBox title="Appointment status" subtitle="Current month distribution">
+          <div className="text-muted-foreground flex h-[220px] items-center justify-center text-sm">
+            Loading appointment status…
+          </div>
+        </ChartBox>
+      </div>
+      <div className="grid gap-5 lg:grid-cols-2">
+        <ChartBox title="Appointments by specialty" subtitle="Completed and scheduled visits">
+          <div className="text-muted-foreground flex h-[250px] items-center justify-center text-sm">
+            Loading specialty data…
+          </div>
+        </ChartBox>
+        <ChartBox title="Revenue trend" subtitle="Monthly revenue in thousands">
+          <div className="text-muted-foreground flex h-[250px] items-center justify-center text-sm">
+            Loading revenue data…
+          </div>
+        </ChartBox>
+      </div>
+      <div className="grid gap-5 lg:grid-cols-[1fr_1fr]">
+        <ChartBox title="Doctor utilization" subtitle="Average booked capacity by specialty">
+          <div className="text-muted-foreground flex h-[230px] items-center justify-center text-sm">
+            Loading utilization data…
+          </div>
+        </ChartBox>
+        <div className="grid gap-5 sm:grid-cols-2">
+          <Feed title="Recent activity" items={[]} icon={Activity} />
+          <Feed title="Operational alerts" items={[]} icon={AlertTriangle} warning />
         </div>
       </div>
     </div>
