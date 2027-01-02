@@ -54,10 +54,10 @@ export function AdminUsers() {
   const [pagination, setPagination] = useState({ pageIndex: 0, pageSize: 20 });
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
 
-  // No tab filter - show all users
-  const userTypeFilter = undefined;
+  // Fetch users from API — the role filter ("All roles" means no filter) is
+  // passed as userType so the API filters results server-side
+  const userType = role === 'All roles' ? undefined : role;
 
-  // Fetch users from API
   const {
     data: usersResponse,
     isLoading,
@@ -68,7 +68,7 @@ export function AdminUsers() {
     page: pagination.pageIndex + 1,
     limit: pagination.pageSize,
     search: globalFilter,
-    userType: userTypeFilter,
+    userType,
     sortBy: sorting[0]?.id,
     sortOrder: sorting[0]?.desc ? 'desc' : 'asc',
     // Column filters are passed as individual query params
