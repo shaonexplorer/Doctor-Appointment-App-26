@@ -21,6 +21,7 @@ export function UpcomingAppointments({ onAction, onViewFullSchedule }: UpcomingA
     refetch,
   } = useDoctorAppointments({
     status: ['SCHEDULED'],
+    dateRange: 'today',
     sortBy: 'slot.startTime',
     sortOrder: 'asc',
     limit: 10,
@@ -111,7 +112,7 @@ export function UpcomingAppointments({ onAction, onViewFullSchedule }: UpcomingA
   if (appointments.length === 0) {
     return (
       <section className="border-border bg-card rounded-2xl border p-5 shadow-sm sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="font-bold">Upcoming appointments</h2>
             <p className="text-muted-foreground mt-1 text-xs">Your clinic schedule for today</p>

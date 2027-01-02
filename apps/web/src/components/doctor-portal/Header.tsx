@@ -11,7 +11,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
-import { GlobalSearch } from '@/components/global-search';
+
 import { useDoctorProfile } from '@/hooks/useDoctorDashboard';
 import { useAuth } from '@/context/AuthContext';
 
@@ -56,7 +56,7 @@ export function DoctorHeader({ active, onNavigate, onMobileMenuOpen, className }
         </div>
       </div>
       <div className="flex items-center gap-2 sm:gap-4">
-        <GlobalSearch role="doctor" onNavigate={onNavigate} />
+        {/* <GlobalSearch role="doctor" onNavigate={onNavigate} /> */}
         <Button
           variant="ghost"
           size="icon"
