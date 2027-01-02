@@ -18,58 +18,10 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { CalendarDays, Download, TrendingUp } from 'lucide-react';
+import { CalendarDays, Download, TrendingUp, AlertTriangle } from 'lucide-react';
+import { useAdminAnalytics, computeAdminAnalytics } from '@/hooks/useAdminAnalytics';
 
 const ranges = ['Today', '7 days', '30 days', '3 months', '6 months', 'Custom'];
-const appointments = [
-  { name: 'Apr 1', total: 820, completed: 704 },
-  { name: 'Apr 8', total: 910, completed: 782 },
-  { name: 'Apr 15', total: 980, completed: 846 },
-  { name: 'Apr 22', total: 1120, completed: 972 },
-  { name: 'Apr 29', total: 1240, completed: 1086 },
-  { name: 'May 6', total: 1380, completed: 1212 },
-];
-const specialties = [
-  { name: 'Cardiology', value: 420 },
-  { name: 'Dermatology', value: 350 },
-  { name: 'Pediatrics', value: 290 },
-  { name: 'Neurology', value: 240 },
-  { name: 'Orthopedics', value: 180 },
-];
-const status = [
-  { name: 'Completed', value: 68, color: 'var(--success)' },
-  { name: 'Scheduled', value: 17, color: 'var(--primary)' },
-  { name: 'Cancelled', value: 9, color: 'var(--warning)' },
-  { name: 'No-shows', value: 6, color: 'var(--warning)' },
-];
-const revenue = [
-  { name: 'Apr 1', amount: 42 },
-  { name: 'Apr 8', amount: 58 },
-  { name: 'Apr 15', amount: 64 },
-  { name: 'Apr 22', amount: 72 },
-  { name: 'Apr 29', amount: 81 },
-  { name: 'May 6', amount: 94 },
-];
-const utilization = [
-  { name: 'Cardiology', value: 92 },
-  { name: 'Dermatology', value: 87 },
-  { name: 'Pediatrics', value: 81 },
-  { name: 'Neurology', value: 76 },
-  { name: 'Orthopedics', value: 69 },
-];
-const registrations = [
-  { name: 'Apr', patients: 840 },
-  { name: 'May', patients: 1020 },
-  { name: 'Jun', patients: 1180 },
-  { name: 'Jul', patients: 1390 },
-  { name: 'Aug', patients: 1670 },
-  { name: 'Sep', patients: 2040 },
-];
-const payments = [
-  { name: 'Paid', value: 74, color: 'var(--success)' },
-  { name: 'Pending', value: 18, color: 'var(--warning)' },
-  { name: 'Refunded', value: 8, color: 'var(--primary)' },
-];
 
 export function AdminAnalytics() {
   const [range, setRange] = useState('30 days');
@@ -78,6 +30,33 @@ export function AdminAnalytics() {
     () => (range === 'Custom' ? 'Sep 1 – Sep 21, 2026' : `Last ${range.toLowerCase()}`),
     [range]
   );
+
+  const { data, isPending, isError, error, refetch } = useAdminAnalytics();
+  const analytics = useMemo(
+    () => computeAdminAnalytics(data?.users ?? [], data?.appointments ?? [], range),
+    [data, range]
+  );
+
+  if (isError) {
+    return <AnalyticsError error={error} onRetry={refetch} />;
+  }
+  if (isPending && !data) {
+    return <AnalyticsSkeleton />;
+  }
+
+  const {
+    stats,
+    trends,
+    appointmentsOverTime,
+    statusDistribution,
+    specialties,
+    revenueOverTime,
+    utilization,
+    registrations,
+    payments,
+    highlights,
+  } = analytics;
+
   return (
     <div className="mt-8 space-y-5">
       <div className="border-border bg-card flex flex-col gap-3 rounded-2xl border p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
@@ -103,19 +82,51 @@ export function AdminAnalytics() {
           </button>
         </div>
       </div>
+
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-7">
-        <Metric title="Total appointments" value="4,826" trend="+12.8%" />
-        <Metric title="Completed" value="3,284" trend="+9.4%" />
-        <Metric title="Cancelled" value="434" trend="-4.2%" negative />
-        <Metric title="No-shows" value="289" trend="-8.1%" negative />
-        <Metric title="Revenue" value="$284.6K" trend="+18.2%" />
-        <Metric title="Active doctors" value="486" trend="+4.2%" />
-        <Metric title="Active patients" value="10,842" trend="+15.6%" />
+        <Metric
+          title="Total appointments"
+          value={stats.totalAppointments.toLocaleString()}
+          trend={trends.totalAppointments}
+        />
+        <Metric
+          title="Completed"
+          value={stats.completedAppointments.toLocaleString()}
+          trend={trends.completedAppointments}
+        />
+        <Metric
+          title="Cancelled"
+          value={stats.cancelledAppointments.toLocaleString()}
+          trend={trends.cancelledAppointments}
+          negative
+        />
+        <Metric
+          title="No-shows"
+          value={stats.noShowAppointments.toLocaleString()}
+          trend={trends.noShowAppointments}
+          negative
+        />
+        <Metric
+          title="Revenue"
+          value={`$${(stats.totalRevenue / 1000).toFixed(1)}K`}
+          trend={trends.totalRevenue}
+        />
+        <Metric
+          title="Active doctors"
+          value={stats.activeDoctors.toLocaleString()}
+          trend={trends.activeDoctors}
+        />
+        <Metric
+          title="Active patients"
+          value={stats.activePatients.toLocaleString()}
+          trend={trends.activePatients}
+        />
       </div>
+
       <div className="grid gap-5 xl:grid-cols-[1.35fr_.65fr]">
         <Chart title="Appointments over time" subtitle="Volume and completed visits">
           <ResponsiveContainer width="100%" height={260}>
-            <LineChart data={appointments}>
+            <LineChart data={appointmentsOverTime}>
               <Grid />
               <Axis />
               <Line
@@ -140,9 +151,10 @@ export function AdminAnalytics() {
           </ResponsiveContainer>
         </Chart>
         <Chart title="Appointment status" subtitle="Share of all appointments">
-          <Donut data={status} />
+          <Donut data={statusDistribution} />
         </Chart>
       </div>
+
       <div className="grid gap-5 xl:grid-cols-2">
         <Chart title="Appointments by specialty" subtitle="Current period volume">
           <ResponsiveContainer width="100%" height={260}>
@@ -170,7 +182,7 @@ export function AdminAnalytics() {
         </Chart>
         <Chart title="Revenue over time" subtitle="Revenue in thousands">
           <ResponsiveContainer width="100%" height={260}>
-            <AreaChart data={revenue}>
+            <AreaChart data={revenueOverTime}>
               <Grid />
               <Axis />
               <Area
@@ -187,6 +199,7 @@ export function AdminAnalytics() {
           </ResponsiveContainer>
         </Chart>
       </div>
+
       <div className="grid gap-5 xl:grid-cols-[.9fr_1.1fr]">
         <Chart title="Doctor utilization" subtitle="Booked capacity by specialty">
           <ResponsiveContainer width="100%" height={260}>
@@ -237,6 +250,7 @@ export function AdminAnalytics() {
           </ResponsiveContainer>
         </Chart>
       </div>
+
       <div className="grid gap-5 xl:grid-cols-2">
         <Chart title="Payment status" subtitle="Collected, pending, and refunded payments">
           <Donut data={payments} />
@@ -247,13 +261,7 @@ export function AdminAnalytics() {
             <h2 className="text-sm font-bold">Analytics highlights</h2>
           </div>
           <div className="mt-5 space-y-4">
-            {[
-              'Completed appointments are up 9.4% versus the previous period.',
-              'Cardiology leads specialty demand with 420 appointments.',
-              'Doctor utilization is strongest in Cardiology at 92%.',
-              'Patient registrations have grown 142% since April.',
-              '74% of payments are collected successfully.',
-            ].map((item) => (
+            {highlights.map((item) => (
               <div key={item} className="flex gap-3 text-sm text-slate-500">
                 <span className="bg-primary mt-2 size-2 shrink-0 rounded-full" />
                 {item}
@@ -262,6 +270,7 @@ export function AdminAnalytics() {
           </div>
         </div>
       </div>
+
       {notice && (
         <div
           role="status"
@@ -273,6 +282,7 @@ export function AdminAnalytics() {
     </div>
   );
 }
+
 function Metric({
   title,
   value,
@@ -294,6 +304,7 @@ function Metric({
     </div>
   );
 }
+
 function Chart({
   title,
   subtitle,
@@ -311,9 +322,11 @@ function Chart({
     </section>
   );
 }
+
 function Grid() {
   return <CartesianGrid stroke="var(--muted)" vertical={false} />;
 }
+
 function Axis() {
   return (
     <>
@@ -331,11 +344,13 @@ function Axis() {
     </>
   );
 }
+
 function Tip() {
   return (
     <Tooltip contentStyle={{ borderRadius: 12, border: '1px solid var(--border)', fontSize: 12 }} />
   );
 }
+
 function Donut({ data }: { data: { name: string; value: number; color: string }[] }) {
   return (
     <div className="flex min-h-[260px] items-center justify-center gap-5">
@@ -357,6 +372,51 @@ function Donut({ data }: { data: { name: string; value: number; color: string }[
             <strong className="text-foreground ml-2">{item.value}%</strong>
           </div>
         ))}
+      </div>
+    </div>
+  );
+}
+
+function AnalyticsSkeleton() {
+  return (
+    <div className="mt-8 space-y-5">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-7">
+        {[1, 2, 3, 4, 5, 6, 7].map((i) => (
+          <div key={i} className="bg-card border-border animate-pulse rounded-2xl border p-4">
+            <div className="bg-muted mb-2 h-4 w-3/4 rounded" />
+            <div className="bg-muted h-8 w-full rounded" />
+          </div>
+        ))}
+      </div>
+      <div className="grid gap-5 xl:grid-cols-2">
+        <div className="bg-card border-border animate-pulse rounded-2xl border p-5">
+          <div className="bg-muted mb-2 h-4 w-1/2 rounded" />
+          <div className="bg-muted/40 h-[260px] w-full rounded-lg" />
+        </div>
+        <div className="bg-card border-border animate-pulse rounded-2xl border p-5">
+          <div className="bg-muted mb-2 h-4 w-1/3 rounded" />
+          <div className="bg-muted/40 h-[260px] w-full rounded-lg" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function AnalyticsError({ error, onRetry }: { error: unknown; onRetry: () => void }) {
+  return (
+    <div className="mt-8 flex flex-col gap-5">
+      <div className="border-border bg-card rounded-2xl border p-12 text-center shadow-sm">
+        <AlertTriangle className="text-destructive mx-auto size-8" />
+        <h2 className="text-destructive mt-4 font-bold">Failed to load analytics</h2>
+        <p className="mt-2 text-sm text-slate-500">
+          {error instanceof Error ? error.message : 'Could not load admin analytics data.'}
+        </p>
+        <button
+          onClick={onRetry}
+          className="bg-primary mt-6 rounded-xl px-4 py-2.5 text-xs font-bold text-white hover:opacity-90"
+        >
+          Retry
+        </button>
       </div>
     </div>
   );

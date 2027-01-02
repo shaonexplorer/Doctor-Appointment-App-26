@@ -6,7 +6,6 @@ import { AdminDoctors } from '@/components/admin-doctors';
 import { AdminFacilities } from '@/components/admin-facilities';
 import { AdminAnalytics } from '@/components/admin-analytics';
 import { NotificationCenter } from '@/components/admin-notification-center';
-import { GlobalSearch } from '@/components/admin-global-search';
 import { AdminUXStateLibrary } from '@/components/admin-ux-state-library';
 import {
   Activity,
@@ -238,7 +237,7 @@ export function AdminDashboard() {
             </div>
           </div>
           <div className="flex items-center gap-2 sm:gap-4">
-            <GlobalSearch role="admin" onNavigate={go} />
+            {/* <GlobalSearch role="admin" onNavigate={go} /> */}
             <button
               onClick={() => setActive('Notifications')}
               className="relative rounded-xl p-2.5 text-slate-500 hover:bg-slate-50"
