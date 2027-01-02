@@ -96,7 +96,7 @@ const nav = [
   ['Departments', PanelLeft],
   ['Analytics', Activity],
   ['Payments', CreditCard],
-  ['Reports', FileText],
+  // ['Reports', FileText],
   ['Settings', Settings],
 ] as const;
 

@@ -21,7 +21,7 @@ import {
 import { CalendarDays, Download, TrendingUp, AlertTriangle } from 'lucide-react';
 import { useAdminAnalytics, computeAdminAnalytics } from '@/hooks/useAdminAnalytics';
 
-const ranges = ['Today', '7 days', '30 days', '3 months', '6 months', 'Custom'];
+const ranges = ['Today', '7 days', '30 days', '3 months', '6 months'];
 
 export function AdminAnalytics() {
   const [range, setRange] = useState('30 days');
